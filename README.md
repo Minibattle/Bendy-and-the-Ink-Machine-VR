@@ -33,6 +33,11 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 <br>
 <br>
 
+"VR Hand" (https://skfb.ly/oP688) by RockDutyFree_models is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
+
+<br>
+<br>
+
 # Install
 
 Simply download 
