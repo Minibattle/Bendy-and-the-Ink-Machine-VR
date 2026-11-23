@@ -19,7 +19,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 
 
 ## Cutscene Adaptations
-- Some cutscenes have changes/ploish additions to fit VR (I'll leave those for you to see yourself- no spoilers here)
+- Some cutscenes have changes/polish additions to fit VR (That I won't spoil here)
 
 <img width="800" height="450" alt="gif 3" src="https://github.com/user-attachments/assets/badcc4ce-7ce6-48a3-a537-c298fd6a6458" />
 
