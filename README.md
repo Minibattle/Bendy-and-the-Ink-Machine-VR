@@ -28,6 +28,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 - Auto-Detects if you're playing in VR and runs the game normally if not
 - Your graphics settings are separated from the main game, so you can customize per use case
 
+<img width="800" height="450" alt="gif5-ezgif com-optimize" src="https://github.com/user-attachments/assets/1e1f1506-dcb8-4ad0-bfc6-be98eec78466" />
 
 <br>
 <br>
