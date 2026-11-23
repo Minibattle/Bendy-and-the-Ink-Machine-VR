@@ -5,19 +5,26 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 
 # Main Features
 ## Physical Interactions
-- Physically swing your axe, place items, physically push/pull open doors, etc- all interactions have been tweaked and changed to fit VR
+- Physically place items, push/pull open doors, push buttons, etc- all interactions have been tweaked and changed to fit VR
 - Many different items that were previously just decorations can now be picked up and played with
+
+<img width="800" height="450" alt="gif1-ezgif com-optimize" src="https://github.com/user-attachments/assets/15d87ec9-0916-4be6-a8c8-be0901325212" />
 
 ## Gameplay Changes
 - Some changes have been made to the gameplay to naturally use VR
 - Eat soup cans by grabbing and eating them
 - You can throw weapons at enemies
 
+<img width="800" height="450" alt="gif2-ezgif com-optimize" src="https://github.com/user-attachments/assets/07f228f5-9024-4866-bb02-aaa3cf8d5160" />
+
+
 ## Cutscene Adaptations
 - Some cutscenes have changes/ploish additions to fit VR (I'll leave those for you to see yourself- no spoilers here)
 
-# Other Features
+<img width="800" height="450" alt="gif 3" src="https://github.com/user-attachments/assets/badcc4ce-7ce6-48a3-a537-c298fd6a6458" />
 
+
+# Other Features
 - Auto-Detects if you're playing in VR and runs the game normally if not
 - Your graphics settings are separated from the main game, so you can customize per use case
 
