@@ -25,7 +25,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 
 
 # Other Features
-- Auto-Detects if you're playing in VR and runs the game normally if not, so having the mod installed never causes issues when you want to play normally or with other mods
+- Auto-Detects if you're playing with a headset connected, so having the mod installed never causes issues when you want to play normally in flat-mode or with other mods
 - Your graphics settings are separated from the main game, so you can customize per use case
 
 <img width="800" height="450" alt="gif5-ezgif com-optimize" src="https://github.com/user-attachments/assets/1e1f1506-dcb8-4ad0-bfc6-be98eec78466" />
@@ -41,4 +41,25 @@ Simply download the
 <br>
 
 # Credits
-"VR Hand" (https://skfb.ly/oP688) by RockDutyFree_models is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
+- "VR Hand" (https://skfb.ly/oP688) by RockDutyFree_models is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
+- "DK Black Bamboo Font" (https://www.dafont.com/dk-black-bamboo.font)
+
+<br>
+<br>
+
+## AI Use
+- This mod was built with a lot of help from AI. There is absolutely ZERO AI generated art, sounds, assets, or visuals.
+- AI (Claude by Anthropic): wrote most of the code and ran automated tests in the game.
+
+<br>
+
+- I designed the mod and played every change, tested for problems and decided how everything should look, feel and play.
+
+- I know AI is a touchy subject in general- I've a video to covering this type of usage and why I believe it can be good when used correctly. That can be found [here](https://youtu.be/rEB32mS8nWE)
+
+<div align="center">
+  
+[<img width="640" height="360" alt="rEB32mS8nWE-HD" src="https://github.com/user-attachments/assets/25bc9326-da53-40bf-a376-c944620ed805" />](https://youtu.be/rEB32mS8nWE)
+
+</div>
+
