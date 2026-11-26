@@ -45,7 +45,7 @@ Simply download the
 - "DK Black Bamboo Font" (https://www.dafont.com/dk-black-bamboo.font)
 
 # Known Issues
-= Currently none, please report any if you find any!
+- Currently none, please report issues if you find any!
 
 <br>
 <br>
