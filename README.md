@@ -1,6 +1,6 @@
-## A trailer showcasing the mod in action is available here
+## A trailer showcasing the mod in action is available [here](LINK)
 
-<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/864cbdf3-fd74-4a12-87af-563add5c3246" />
+[<img width="2559" height="1439" alt="image" src="https://github.com/user-attachments/assets/864cbdf3-fd74-4a12-87af-563add5c3246" />](LINK)
 A VR mod for Bendy and the Ink Machine that's designed to make it feel like an official VR mode, rather than just a mod.
 
 # Main Features
@@ -25,7 +25,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 
 
 # Other Features
-- Auto-Detects if you're playing in VR and runs the game normally if not, so having the mod installed never causes issues when you want to play normally
+- Auto-Detects if you're playing in VR and runs the game normally if not, so having the mod installed never causes issues when you want to play normally or with other mods
 - Your graphics settings are separated from the main game, so you can customize per use case
 
 <img width="800" height="450" alt="gif5-ezgif com-optimize" src="https://github.com/user-attachments/assets/1e1f1506-dcb8-4ad0-bfc6-be98eec78466" />
