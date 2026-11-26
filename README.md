@@ -44,6 +44,9 @@ Simply download the
 - "VR Hand" (https://skfb.ly/oP688) by RockDutyFree_models is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
 - "DK Black Bamboo Font" (https://www.dafont.com/dk-black-bamboo.font)
 
+# Known Issues
+= Currently none, please report any if you find any!
+
 <br>
 <br>
 
