@@ -27,7 +27,8 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 # Other Features
 - Auto-Detects if you're playing with a headset connected, so having the mod installed never causes issues when you want to play normally in flat-mode or with other mods
 - Your graphics settings are separated from the main game, so you can customize per use case
-- Full Steam Frame and Valve Index support 
+- Full Steam Frame and Valve Index support
+- Automatic version updates
 
 <img width="800" height="450" alt="gif5-ezgif com-optimize" src="https://github.com/user-attachments/assets/1e1f1506-dcb8-4ad0-bfc6-be98eec78466" />
 
