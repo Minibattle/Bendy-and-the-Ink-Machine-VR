@@ -27,6 +27,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 # Other Features
 - Auto-Detects if you're playing with a headset connected, so having the mod installed never causes issues when you want to play normally in flat-mode or with other mods
 - Your graphics settings are separated from the main game, so you can customize per use case
+- Full Steam Frame and Valve Index support 
 
 <img width="800" height="450" alt="gif5-ezgif com-optimize" src="https://github.com/user-attachments/assets/1e1f1506-dcb8-4ad0-bfc6-be98eec78466" />
 
@@ -34,11 +35,13 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 <br>
 
 # Easy Install
+- Grab the latest [Release](https://github.com/Minibattle/Bendy-and-the-Ink-Machine-VR/releases) and run the "install.cmd". That's it!
 
-Simply download the 
+- If you'd like to manually install the mod and are familiar with melonloader mods, you can also just grab the dll and the unity plugins included in the manual install zip.
 
-<br>
-<br>
+- [<img width="25" height="25" alt="Steam_icon_logo svg (1)" src="https://github.com/user-attachments/assets/8dc9ccc8-aab6-4a25-ae78-327dc001f86b" />](https://store.steampowered.com/app/622650/Bendy_and_the_Ink_Machine/) This is a mod for the Steam version of the game. Other storefronts are untested and may not work. Buy the game [here](https://store.steampowered.com/app/622650/Bendy_and_the_Ink_Machine/)
+
+- If someone is willing to test/get me access to other storefront versions, I'd love to port the mod 
 
 # Credits
 - "VR Hand" (https://skfb.ly/oP688) by RockDutyFree_models is licensed under Creative Commons Attribution (http://creativecommons.org/licenses/by/4.0/).
