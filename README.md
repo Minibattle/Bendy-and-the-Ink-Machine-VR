@@ -37,7 +37,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 # Easy Install
 - Grab the latest [Release](https://github.com/Minibattle/Bendy-and-the-Ink-Machine-VR/releases) and run the "install.cmd". That's it!
 
-- If you'd like to manually install the mod and are familiar with melonloader mods, you can also just grab the dll and the unity plugins included in the manual install zip.
+- If you'd like to manually install the mod and are familiar with BepInEx mods, you can also just grab the dll and the unity plugins included in the manual install zip.
 
 - [<img width="25" height="25" alt="Steam_icon_logo svg (1)" src="https://github.com/user-attachments/assets/8dc9ccc8-aab6-4a25-ae78-327dc001f86b" />](https://store.steampowered.com/app/622650/Bendy_and_the_Ink_Machine/) This is a mod for the Steam version of the game. Other storefronts are untested and may not work. Buy the game [here](https://store.steampowered.com/app/622650/Bendy_and_the_Ink_Machine/)
 
