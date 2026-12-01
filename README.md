@@ -50,6 +50,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 
 # Known Issues
 - Currently only supports SteamVR. I will come back to porting this to more generic OpenXR solutions in the future, but for now just make sure SteamVR is running on startup
+- In chapter 3, standing near an object that can give you a "certain item" can soft-lock you if you stand near it too early
 - Please report issues if you find any!
 
 <br>
