@@ -49,7 +49,7 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 - "DK Black Bamboo Font" (https://www.dafont.com/dk-black-bamboo.font)
 
 # Known Issues
-- Currently only supports SteamVR. I will come back to porting this to more generic OpenXR solutions, but they we're giving me major trouble.
+- Currently only supports SteamVR. I will come back to porting this to more generic OpenXR solutions in the future, but for now just make sure SteamVR is running on startup
 - Please report issues if you find any!
 
 <br>
