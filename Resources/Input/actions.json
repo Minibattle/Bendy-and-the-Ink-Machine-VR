@@ -1,0 +1,54 @@
+{
+  "default_bindings": [
+    { "controller_type": "knuckles", "binding_url": "bindings_knuckles.json" },
+    { "controller_type": "oculus_touch", "binding_url": "bindings_oculus_touch.json" },
+    { "controller_type": "vive_controller", "binding_url": "bindings_vive_controller.json" },
+    { "controller_type": "playstation_vr2_sense", "binding_url": "bindings_playstation_vr2_sense.json" },
+    { "controller_type": "frame_controller", "binding_url": "bindings_frame_controller.json" }
+  ],
+  "actions": [
+    { "name": "/actions/main/in/Move", "type": "vector2", "requirement": "mandatory" },
+    { "name": "/actions/main/in/Turn", "type": "vector2", "requirement": "mandatory" },
+    { "name": "/actions/main/in/Trigger", "type": "boolean", "requirement": "mandatory" },
+    { "name": "/actions/main/in/TriggerPull", "type": "vector1", "requirement": "suggested" },
+    { "name": "/actions/main/in/Grip", "type": "boolean", "requirement": "mandatory" },
+    { "name": "/actions/main/in/GripPull", "type": "vector1", "requirement": "optional" },
+    { "name": "/actions/main/in/Primary", "type": "boolean", "requirement": "suggested" },
+    { "name": "/actions/main/in/Secondary", "type": "boolean", "requirement": "suggested" },
+    { "name": "/actions/main/in/Pause", "type": "boolean", "requirement": "suggested" },
+    { "name": "/actions/main/in/Magazine", "type": "boolean", "requirement": "optional" },
+    { "name": "/actions/main/in/Run", "type": "boolean", "requirement": "suggested" },
+    { "name": "/actions/main/in/Crouch", "type": "boolean", "requirement": "suggested" },
+    { "name": "/actions/main/in/PoseLeft", "type": "pose", "requirement": "mandatory" },
+    { "name": "/actions/main/in/PoseRight", "type": "pose", "requirement": "mandatory" },
+    { "name": "/actions/main/in/SkeletonLeft", "type": "skeleton", "skeleton": "/skeleton/hand/left", "requirement": "suggested" },
+    { "name": "/actions/main/in/SkeletonRight", "type": "skeleton", "skeleton": "/skeleton/hand/right", "requirement": "suggested" },
+    { "name": "/actions/main/out/Haptic", "type": "vibration", "requirement": "optional" }
+  ],
+  "action_sets": [
+    { "name": "/actions/main", "usage": "leftright" }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/main": "Bendy VR",
+      "/actions/main/in/Move": "Move",
+      "/actions/main/in/Turn": "Snap Turn",
+      "/actions/main/in/Trigger": "Interact / Laser Click (right), Attack (left)",
+      "/actions/main/in/TriggerPull": "Trigger pull (half a pull counts as a press)",
+      "/actions/main/in/Grip": "Grab Valves & Wheels",
+      "/actions/main/in/GripPull": "Grab, by how far the grip is squeezed (a quarter squeeze grabs)",
+      "/actions/main/in/Primary": "Jump (main hand); the off hand's drops a held gun's magazine",
+      "/actions/main/in/Secondary": "Seeing Tool / Back; drops a held gun's magazine",
+      "/actions/main/in/Pause": "Pause (not while the same button drops a held gun's magazine)",
+      "/actions/main/in/Magazine": "Drop a held gun's magazine",
+      "/actions/main/in/Run": "Run",
+      "/actions/main/in/Crouch": "Crouch / Seated mode",
+      "/actions/main/in/PoseLeft": "Left Hand Pose",
+      "/actions/main/in/PoseRight": "Right Hand Pose",
+      "/actions/main/in/SkeletonLeft": "Left Hand Skeleton",
+      "/actions/main/in/SkeletonRight": "Right Hand Skeleton",
+      "/actions/main/out/Haptic": "Haptics"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>BendyVR</AssemblyName>
+    <RootNamespace>BendyVR</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>embedded</DebugType>
+    <NoWarn>CS0618;CS0649;CS0169;CS8632;CS0414</NoWarn>
+    <!-- Override on the command line: dotnet build -p:GameDir="D:\Games\Bendy and the Ink Machine" -->
+    <GameDir Condition="'$(GameDir)' == ''">E:\SteamLibrary\steamapps\common\Bendy and the Ink Machine</GameDir>
+    <BepDir>$(GameDir)\BepInEx</BepDir>
+    <InteropDir>$(BepDir)\interop</InteropDir>
+    <CopyToGame Condition="'$(CopyToGame)' == ''">true</CopyToGame>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="$(BepDir)\core\BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(BepDir)\core\BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(BepDir)\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(BepDir)\core\MonoMod.RuntimeDetour.dll" Private="false" />
+    <Reference Include="$(BepDir)\core\Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(BepDir)\core\Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2Cppmscorlib.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppSystem.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Il2CppSystem.Core.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(InteropDir)\Assembly-CSharp-firstpass.dll" Private="false" />
+    <Reference Include="$(InteropDir)\DOTween.dll" Private="false" />
+    <Reference Include="$(InteropDir)\InControl.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.ParticleSystemModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.AnimationModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.VideoModule.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- SteamVR input manifest + default bindings are embedded and extracted to BepInEx/config/BendyVR at runtime. -->
+    <EmbeddedResource Include="Resources\Input\*.json" LogicalName="BendyVR.Input.%(Filename)%(Extension)" />
+    <!-- The hand model, baked from vr-hand.zip by tools/convert_hand.py. -->
+    <EmbeddedResource Include="Resources\Hand\*.bin" LogicalName="BendyVR.Hand.%(Filename)%(Extension)" />
+    <!-- The game's power lever and lift button, exported by the "partexport" test and packed by tools/crop_parts.py. -->
+    <EmbeddedResource Include="Resources\Credits\*.bin" LogicalName="BendyVR.Credits.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources\Parts\*.*" LogicalName="BendyVR.Parts.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CopyToGameFolder" AfterTargets="Build" Condition="'$(CopyToGame)' == 'true' And Exists('$(GameDir)')">
+    <Copy SourceFiles="$(TargetPath);lib\openvr_api.dll" DestinationFolder="$(BepDir)\plugins\BendyVR" />
+    <Message Importance="high" Text="BendyVR copied to $(BepDir)\plugins\BendyVR" />
+  </Target>
+
+</Project>
