@@ -1188,6 +1188,44 @@ namespace BendyVR.VR
 
         private const float CullMargin = 1.05f;
 
+        // Occlusion culling (the game's baked "what can be seen from here") is only right where the game's camera can
+        // be. A head leaning into a wall, out past the body, or a shared culling point that has slipped behind a wall,
+        // made whole parts of the world vanish as you looked about. For those frames it is switched off; everywhere
+        // else it stays on (it saves a lot of drawing).
+        private static Camera _occlusionCam;
+        private static bool _occlusionWanted;
+        private const float HeadInWallMetres = 0.08f;
+        private const float LeanOutMetres = 0.35f;
+
+        private static void KeepOcclusionHonest(Camera cam, Vector3 head, Quaternion rot, float ws)
+        {
+            if (cam != _occlusionCam) { _occlusionCam = cam; _occlusionWanted = cam.useOcclusionCulling; }
+            if (!_occlusionWanted) return;
+            bool safe = true;
+            try
+            {
+                if (Physics.CheckSphere(head, HeadInWallMetres * ws, VRHandPhysics.WorldMask, QueryTriggerInteraction.Ignore)) safe = false;
+                else
+                {
+                    var a = VRSystem.LeftProjection; var b = VRSystem.RightProjection;
+                    float left = Mathf.Min((a.m02 - 1f) / a.m00, (b.m02 - 1f) / b.m00) * CullMargin;
+                    float right = Mathf.Max((a.m02 + 1f) / a.m00, (b.m02 + 1f) / b.m00) * CullMargin;
+                    float halfIpd = (VRSystem.RightEyeOffset - VRSystem.LeftEyeOffset).magnitude * 0.5f * ws;
+                    var back = head - rot * Vector3.forward * (halfIpd / Mathf.Max(0.1f, Mathf.Min(-left, right)));
+                    if (Physics.Linecast(head, back, VRHandPhysics.WorldMask, QueryTriggerInteraction.Ignore)) safe = false;
+                }
+                if (safe && _player != null)
+                {
+                    var body = ((Component)_player).transform.position;
+                    var lean = head - body; lean.y = 0f;
+                    float allowed = (_cc != null ? _cc.radius * ((Component)_player).transform.lossyScale.x : 0f) + LeanOutMetres * ws;
+                    if (lean.sqrMagnitude > allowed * allowed) safe = false;
+                }
+            }
+            catch { safe = true; }
+            if (cam.useOcclusionCulling != safe) cam.useOcclusionCulling = safe;
+        }
+
         private static bool _decalsFailed;
         internal static bool DecalSystemInEyes = false;
 
@@ -1274,6 +1312,7 @@ namespace BendyVR.VR
             VRSystem.EnsureProjection(cam.nearClipPlane, cam.farClipPlane);
 
             var sharedCulling = SharedCullingMatrix(hp, hr, ws, cam.nearClipPlane, cam.farClipPlane);
+            KeepOcclusionHonest(cam, hp, hr, ws);
 
             AimEye(cam, ct, hp, hr, ws, VRSystem.LeftEyeOffset, VRSystem.LeftEyeRotation, VRSystem.LeftProjection, sharedCulling, _leftEye);
             VRCredits.BeforeEyes(cam); // the credits: only their screen is seen

@@ -9,7 +9,7 @@ namespace BendyVR.Patches
     // ---------------------------------------------------------------- Settings > Controls: turn options
 
     /// <summary>
-    /// An On/Off row of the mod's on the VR Graphics page, built with the game's own CreateOption; its arrows are
+    /// An On/Off row of the mod's on the VR Settings page, built with the game's own CreateOption; its arrows are
     /// handled here, never by the game's index-based switch.
     /// </summary>
     internal sealed class ToggleOption

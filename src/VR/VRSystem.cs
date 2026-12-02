@@ -519,6 +519,7 @@ namespace BendyVR.VR
         {
             if (Active) Compositor?.FadeToColor(0f, _fadeR, _fadeG, _fadeB, _fadeAlpha, false);
             VRUI.SetVeil(0f, _fadeR, _fadeG, _fadeB, _fadeAlpha);
+            _subsOverFade = false; // looked at again next frame
         }
 
         public static void Fade(float seconds, float alpha) => FadeColor(seconds, 0, 0, 0, alpha);
@@ -548,6 +549,7 @@ namespace BendyVR.VR
             _untilMenu = untilMenu || (HoldBlack && _untilMenu);
             Compositor?.FadeToColor(seconds, 0, 0, 0, 1f, false);
             VRUI.SetVeil(seconds, 0, 0, 0, 1f);
+            _subsOverFade = false;
             _fadeAlpha = 1f; _fadeTime = Time.unscaledTime;
             HoldBlack = true;
             _holdSince = Time.unscaledTime;
@@ -594,9 +596,24 @@ namespace BendyVR.VR
             _pendingSeconds = seconds; _pendingR = r; _pendingG = g; _pendingB = b; _pendingAlpha = alpha;
         }
 
+        // While a subtitle is up over a dark screen, the dark is the in-game veil only: SteamVR's fade covers everything,
+        // the subtitles too, and they must stay readable (the menu panel draws over the veil).
+        private static bool _subsOverFade;
+
+        private static void KeepSubtitlesSeen()
+        {
+            if (!Active || Compositor == null) return;
+            bool want = _fadeAlpha > 0.05f && !VRUI.TitleShowing && VRUI.SubtitleShowing;
+            if (want == _subsOverFade) return;
+            _subsOverFade = want;
+            if (want) Compositor.FadeToColor(0.15f, 0, 0, 0, 0f, false);
+            else if (!VRUI.TitleShowing) Compositor.FadeToColor(0.15f, _fadeR, _fadeG, _fadeB, _fadeAlpha, false);
+        }
+
         /// <summary>Per frame: starts a delayed fade when its moment comes.</summary>
         public static void UpdatePendingFade()
         {
+            KeepSubtitlesSeen();
             if (!_pending || Time.time < _pendingAt) return;
             _pending = false;
             ApplyFade(_pendingSeconds, _pendingR, _pendingG, _pendingB, _pendingAlpha);
@@ -621,7 +638,7 @@ namespace BendyVR.VR
             if (VRUI.TitleShowing) VRUI.SetTitleBackdrop(seconds, r, g, b, alpha);
             else
             {
-                Compositor?.FadeToColor(seconds, r, g, b, alpha, false);
+                if (!_subsOverFade) Compositor?.FadeToColor(seconds, r, g, b, alpha, false);
                 VRUI.SetVeil(seconds, r, g, b, alpha);
             }
         }

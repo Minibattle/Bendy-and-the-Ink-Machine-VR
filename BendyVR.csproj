@@ -40,6 +40,7 @@
     <Reference Include="$(InteropDir)\UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.UI.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.AudioModule.dll" Private="false" />
+    <Reference Include="$(InteropDir)\UnityEngine.AssetBundleModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.AnimationModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.TextRenderingModule.dll" Private="false" />
     <Reference Include="$(InteropDir)\UnityEngine.IMGUIModule.dll" Private="false" />
@@ -49,6 +50,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- A local decompile of the game (never committed) must not be compiled into the mod. -->
+    <Compile Remove="decomp/**" />
+    <!-- Unity editor scripts (tools/handshader builds the hands' shader bundle): not part of the mod. -->
+    <Compile Remove="tools/**" />
     <!-- SteamVR input manifest + default bindings are embedded and extracted to BepInEx/config/BendyVR at runtime. -->
     <EmbeddedResource Include="Resources\Input\*.json" LogicalName="BendyVR.Input.%(Filename)%(Extension)" />
     <!-- The hand model, baked from vr-hand.zip by tools/convert_hand.py. -->

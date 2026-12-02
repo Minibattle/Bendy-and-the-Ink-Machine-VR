@@ -70,7 +70,7 @@ namespace BendyVR.VR
                     foreach (var d in root.GetComponentsInChildren<InteractableDrawer>(true)) { VRSlides.AddDrawer(d); slides++; }
                     foreach (var t in root.GetComponentsInChildren<CH5Toilet>(true)) { VRSlides.AddToiletLid(t); slides++; }
                     foreach (var b in root.GetComponentsInChildren<CH5ChuteBrakes>(true))
-                        if (b.m_Handbrake != null && VRLevers.AddTurning(b, b.m_Handbrake, Vector3.right, 50f, repeats: true) /* pulled once per stretch of the boat's slide */) levers++;
+                        if (b.m_Handbrake != null && VRLevers.AddTurning(b, b.m_Handbrake, Vector3.right, 50f, repeats: true, triggerToo: true) /* pulled once per stretch of the boat's slide; the trigger works it too */) levers++;
                     foreach (var v in root.GetComponentsInChildren<CH5Vault>(true))
                         if (v.m_Box != null) VaultBoxes.Add(v.m_Box.Pointer);
                     foreach (var box in root.GetComponentsInChildren<CH5CardboardBox>(true))

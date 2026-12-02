@@ -211,6 +211,7 @@ namespace BendyVR
             VRHands.OnSceneLoaded();
             Trace.Step("scene: props");
             VRRegularInteractables.RegisterSceneProps(scene);
+            VREnemyBodies.AddTrashCans(scene);
             VRHitMarks.AddDecalCards(scene);
             VRSwitches.OnSceneLoaded(scene);
             VRChapter3Tasks.OnSceneLoaded(scene);

@@ -49,11 +49,53 @@ namespace BendyVR.VR
                 Always();
                 if (VRConfig.VRPerformance.Value) Lighten();
                 else if (_light) Restore();
+                FogClip(VRConfig.VRPerformance.Value);
             }
             catch (Exception e) { ModLog.Warning($"[VR] Image effects: {e.Message}"); _profile = null; _volumetric = null; }
         }
 
         public static void OnSceneLoaded() => _nextCheck = 0f;
+
+        // ------------------------------------------------------------------ nothing drawn that the fog hides
+        // The levels' fog is black and thick: in chapter 3's level 9 everything past about 175 units is at least 95%
+        // fog (90% by about 150), yet the camera drew out to 215; with ten thousand things in a level that cost about 3 ms a frame in
+        // the headset. With VR Optimizations on, the camera stops where the fog has hidden 90% of what is there.
+        private const float FogHidden = 0.90f;
+        private static Camera _clipCam;
+        private static float _gameFar = -1f, _ourFar = -1f;
+
+        private static void FogClip(bool on)
+        {
+            Camera cam = null;
+            try { cam = GameManager.Instance?.GameCamera?.Camera; } catch { }
+            if (cam == null) return;
+            if (cam != _clipCam) { _clipCam = cam; _gameFar = cam.farClipPlane; _ourFar = -1f; }
+            else if (_ourFar < 0f || !Mathf.Approximately(cam.farClipPlane, _ourFar)) _gameFar = cam.farClipPlane; // the game set it
+            float want = _gameFar;
+            if (on && !VREnding.Portal && RenderSettings.fog)
+            {
+                var c = RenderSettings.fogColor;
+                float hidden = FogHiddenAt(FogHidden);
+                // Only a dark fog: beyond the cut the background shows, which must look the same as the fog.
+                if (c.r * 0.3f + c.g * 0.59f + c.b * 0.11f < 0.08f && hidden > 20f) want = Mathf.Min(_gameFar, hidden);
+            }
+            if (!Mathf.Approximately(cam.farClipPlane, want)) cam.farClipPlane = want;
+            _ourFar = want;
+        }
+
+        /// <summary>The distance at which the fog has covered this share of what is behind it.</summary>
+        private static float FogHiddenAt(float share)
+        {
+            float k = -Mathf.Log(1f - share);
+            switch (RenderSettings.fogMode)
+            {
+                case FogMode.Linear: return RenderSettings.fogStartDistance + (RenderSettings.fogEndDistance - RenderSettings.fogStartDistance) * share;
+                case FogMode.Exponential: return RenderSettings.fogDensity > 1e-5f ? k / RenderSettings.fogDensity : -1f;
+                default: return RenderSettings.fogDensity > 1e-5f ? Mathf.Sqrt(k) / RenderSettings.fogDensity : -1f;
+            }
+        }
+
+        internal static string DebugFogClip => $"game far clip {_gameFar:F0}, used {_ourFar:F0}";
 
         private static bool Find()
         {

@@ -5,7 +5,8 @@ using UnityEngine;
 namespace BendyVR.VR
 {
     /// <summary>
-    /// Chapter 3's flashlight, handled like the axe. Grip it where it lies to pick it up. It shines where your hand
+    /// Chapter 3's flashlight, handled like the axe. Grip it where it lies to pick it up, or point at it and grip to
+    /// take it from a distance. It shines where your hand
     /// points. Let go to put it on your back, where it is hidden so it never clips into your view but still lights the
     /// way ahead. Let go mid-swing to throw it: it flies, then comes back over your shoulder. Grip at either shoulder
     /// to take it again.
@@ -13,6 +14,8 @@ namespace BendyVR.VR
     internal static class VRFlashlight
     {
         private const float GrabMetres = 0.18f;
+        private const float CatchMetres = 0.35f;     // thrown: caught this far from the palm
+        private const float HandOverMetres = 0.16f;  // held: the other hand takes it this close
         private const float ThrowSpeedMetres = 1.6f;   // let go faster than this and it is thrown, not put away
         private const float ThrowBoost = 1.1f;
         private const float FlightSeconds = 0.8f;
@@ -97,7 +100,7 @@ namespace BendyVR.VR
                         bool near = false;
                         foreach (var r in ((Component)f).GetComponentsInChildren<Renderer>())
                             if (r.enabled && r.bounds.SqrDistance(palm) <= reach * reach) { near = true; break; }
-                        if (!near) continue;
+                        if (!near && !PointedAt(f, hand, ws)) continue; // or taken from a distance by pointing at it
                         _pendingHand = h;
                         _pendingUntil = Time.unscaledTime + PendingSeconds;
                         VRInput.Haptic(hand, 0.04f, 0.7f);
@@ -110,6 +113,27 @@ namespace BendyVR.VR
                     catch (Exception e) { ModLog.Warning($"[VR] Flashlight pickup: {e.Message}"); }
                 }
             }
+        }
+
+        private const float PointReachMetres = 3f;
+        private const float PointSlackMetres = 0.15f;
+
+        /// <summary>The hand points at the flashlight where it lies, within a few metres.</summary>
+        private static bool PointedAt(CH3Flashlight f, Hand hand, float ws)
+        {
+            VRHands.GetPointer(hand, out var origin, out var rot);
+            var dir = rot * Vector3.forward;
+            foreach (var r in ((Component)f).GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled) continue;
+                var b = r.bounds;
+                var to = b.center - origin;
+                float along = Vector3.Dot(to, dir);
+                if (along <= 0f || along > PointReachMetres * ws) continue;
+                float off = (to - dir * along).magnitude - b.extents.magnitude * 0.6f;
+                if (off <= PointSlackMetres * ws) return true;
+            }
+            return false;
         }
 
         private static void Find()
@@ -280,8 +304,23 @@ namespace BendyVR.VR
                 var s = VRInput.Get(hand);
                 if (!s.PoseValid || (_state == State.Held && _hand == h)) { InZone[h] = false; continue; }
                 var palm = VRHandPhysics.Palm(hand);
+                // Held in the other hand: a grip at it takes it over, as with the other things you carry.
+                if (_state == State.Held && s.GripDown && Free(hand)
+                    && (palm - _pos).sqrMagnitude <= (HandOverMetres + RadiusMetres) * (HandOverMetres + RadiusMetres) * ws * ws)
+                {
+                    Take(hand);
+                    return true;
+                }
                 bool inZone = VRHolster.Reached(hand, palm, InZone);
                 if (inZone && s.GripDown && Free(hand)) { Take(hand); return true; }
+                // Thrown: caught in the air, squeezed as it comes or just before.
+                if ((_state == State.Flying || _state == State.Returning) && s.GripFresh() && Free(hand)
+                    && (palm - _pos).sqrMagnitude <= CatchMetres * CatchMetres * ws * ws)
+                {
+                    Take(hand);
+                    VRInput.Haptic(hand, 0.06f, 0.9f);
+                    return true;
+                }
             }
             return false;
         }

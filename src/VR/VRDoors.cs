@@ -72,7 +72,7 @@ namespace BendyVR.VR
                 if (door.m_Door == null) return;
                 var d = new Door { Base = door, Front = door.m_DoorFront, Back = door.m_DoorBack, Hinge = door.m_Door };
                 if (!Measure(d)) return;
-                Doors.Add(d);
+                Doors.Add(d); _doorsVersion++;
                 if (d.Front != null) Parts.Add(d.Front.Pointer);
                 if (d.Back != null) Parts.Add(d.Back.Pointer);
             }
@@ -86,7 +86,7 @@ namespace BendyVR.VR
                 if (door.m_DoorHinge == null) return;
                 var d = new Door { Simple = door, Front = door, Hinge = door.m_DoorHinge };
                 if (!Measure(d)) return;
-                Doors.Add(d);
+                Doors.Add(d); _doorsVersion++;
                 Parts.Add(door.Pointer);
             }
             catch (Exception e) { ModLog.Warning($"[VR] Door: {e.Message}"); }
@@ -100,7 +100,7 @@ namespace BendyVR.VR
                 if (door.m_DoorHinge == null || door.m_DoorInteractable == null) return;
                 var d = new Door { Custom = door, Front = door.m_DoorInteractable, Hinge = door.m_DoorHinge };
                 if (!Measure(d)) return;
-                Doors.Add(d);
+                Doors.Add(d); _doorsVersion++;
                 Parts.Add(d.Front.Pointer);
             }
             catch (Exception e) { ModLog.Warning($"[VR] Door: {e.Message}"); }
@@ -149,6 +149,8 @@ namespace BendyVR.VR
             for (int h = 0; h < 2; h++)
                 if (Held[h] != null && !Alive(Held[h])) { Held[h] = null; VRHands.SetHidden((Hand)h, false); }
             Doors.RemoveAll(d => !Alive(d));
+            Enemies.Clear(); _doorsVersion++;
+            VREnemyBodies.OnSceneUnloaded();
             // A sealed door gone with its level: its address may be reused by another object.
             SealedList.RemoveAll(x => { bool gone; try { gone = x == null || ((Component)x).gameObject == null; } catch { gone = true; } if (gone) SealedDoors.Remove(x != null ? x.Pointer : IntPtr.Zero); return gone; });
             Pushable.Clear();
@@ -438,9 +440,120 @@ namespace BendyVR.VR
                 }
             }
             for (int h = 0; h < 2; h++) UpdatePush((Hand)h, dt);
+            UpdateEnemies(dt);
 
             foreach (var d in Doors)
                 if (d.Moving && Held[0] != d && Held[1] != d && Pushed[0] != d && Pushed[1] != d && Alive(d)) Swing(d, dt);
+        }
+
+        // ------------------------------------------------------------------ enemies
+
+        // Enemies walk through doors (a door the player swung shut must never trap or block them), and one they walk
+        // into is pushed aside as a body would push it. Only a door standing open or ajar swings: opening a shut one is
+        // the game's own business (its sounds, story triggers and the view through the doorway).
+        private sealed class Enemy
+        {
+            public Ai.BaseAiController Ai;
+            public CharacterController Body;
+            public Vector3 Last;
+            public bool Seen;
+            public int DoorsIgnored = -1;
+        }
+
+        private static readonly List<Enemy> Enemies = new List<Enemy>();
+        private static float _nextEnemyScan;
+        private static int _doorsVersion;
+
+        private static void UpdateEnemies(float dt)
+        {
+            if (Time.unscaledTime >= _nextEnemyScan)
+            {
+                _nextEnemyScan = Time.unscaledTime + 2f;
+                Enemies.RemoveAll(e => { try { return e.Ai == null || e.Body == null; } catch { return true; } });
+                try
+                {
+                    foreach (var ai in UnityEngine.Object.FindObjectsOfType<Ai.BaseAiController>())
+                    {
+                        var cc = ai.m_CharacterController;
+                        if (cc == null || Enemies.Exists(e => e.Ai.Pointer == ai.Pointer)) continue;
+                        Enemies.Add(new Enemy { Ai = ai, Body = cc });
+                        VREnemyBodies.Add(cc); // things thrown at them hit them; they never hit back
+                    }
+                }
+                catch { /* none */ }
+                foreach (var e in Enemies)
+                {
+                    if (e.DoorsIgnored == _doorsVersion) continue;
+                    foreach (var d in Doors)
+                        foreach (var c in d.Colliders)
+                            try { if (c != null) Physics.IgnoreCollision(e.Body, c, true); } catch { /* destroyed */ }
+                    e.DoorsIgnored = _doorsVersion;
+                }
+            }
+            if (Enemies.Count == 0 || dt <= 0f) return;
+
+            foreach (var e in Enemies)
+            {
+                try
+                {
+                    bool alive = e.Ai != null && e.Body != null && e.Body.enabled && ((Component)e.Ai).gameObject.activeInHierarchy;
+                    VREnemyBodies.Follow(e.Body, alive);
+                    if (!alive) { e.Seen = false; continue; }
+                    var b = e.Body.bounds;
+                    var at = b.center;
+                    var velocity = e.Seen ? (at - e.Last) / dt : Vector3.zero;
+                    e.Last = at; e.Seen = true;
+                    float radius = Mathf.Max(b.extents.x, b.extents.z);
+                    foreach (var d in Pushable) PushByBody(d, at, b.min.y, b.max.y, radius, velocity, dt);
+                }
+                catch { /* gone */ }
+            }
+        }
+
+        /// <summary>For tests: the enemies seen, and how many door colliders each one ignores.</summary>
+        internal static string DebugEnemies()
+        {
+            _nextEnemyScan = 0f;
+            UpdateEnemies(0f);
+            var sb = new System.Text.StringBuilder($"{Enemies.Count} enemies, {Doors.Count} doors:");
+            foreach (var e in Enemies)
+            {
+                int all = 0, ignored = 0;
+                foreach (var d in Doors)
+                    foreach (var c in d.Colliders)
+                        try { if (c == null) continue; all++; if (Physics.GetIgnoreCollision(e.Body, c)) ignored++; } catch { }
+                sb.Append($" [{((Component)e.Ai).name}: ignores {ignored}/{all}]");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>A body (an enemy's upright capsule) against a door leaf: the leaf swings out of its way.</summary>
+        private static void PushByBody(Door d, Vector3 centre, float bottom, float top, float radius, Vector3 velocity, float dt)
+        {
+            if (!Alive(d) || Held[0] == d || Held[1] == d || Pushed[0] == d || Pushed[1] == d) return;
+            float reach = d.Width + radius;
+            var flat = centre - d.Hinge.position; flat.y = 0f;
+            if (flat.sqrMagnitude > reach * reach) return;
+            // The height of the leaf's middle, if the body spans it.
+            var leafMid = d.Hinge.TransformPoint(Vector3.up * d.CentreY);
+            if (leafMid.y < bottom - d.HalfHeight || leafMid.y > top + d.HalfHeight) return;
+            var p = d.Hinge.InverseTransformPoint(new Vector3(centre.x, Mathf.Clamp(leafMid.y, bottom, top), centre.z));
+            float along = Vector3.Dot(p, d.LeafDir);
+            if (along < d.Width * 0.05f || along > d.Width + radius) return;
+            var normal = Vector3.Cross(Vector3.up, d.LeafDir);
+            float off = Vector3.Dot(p, normal) - Vector3.Dot(d.LeafCentre, normal);
+            float clearance = radius + Mathf.Min(d.HalfThickness, PushHalfThickness);
+            if (Mathf.Abs(off) >= clearance) return;
+            int side = off >= 0f ? 1 : -1;
+            float depth = clearance - Mathf.Abs(off);
+            float need = Mathf.Atan2(depth, Mathf.Max(along, 0.2f * VRRig.WorldScale)) * Mathf.Rad2Deg;
+            var away = -side * d.Hinge.TransformDirection(normal);
+            float strike = Mathf.Max(0f, Vector3.Dot(velocity, away)) / Mathf.Max(along, 0.2f * VRRig.WorldScale) * Mathf.Rad2Deg;
+            float swing = -side * Mathf.Min(strike, MaxSwingSpeed);
+            if (d.Velocity * swing <= 0f || Mathf.Abs(swing) > Mathf.Abs(d.Velocity)) d.Velocity = swing;
+            d.Angle = Mathf.Clamp(CurrentAngle(d) - side * need, -MaxAngle, MaxAngle);
+            d.Moving = true;
+            if (Time.unscaledTime >= d.GameAnimUntil) Apply(d);
         }
 
         /// <summary>Only a shut door is solid to the player, and it waits until nobody is standing in its way.</summary>

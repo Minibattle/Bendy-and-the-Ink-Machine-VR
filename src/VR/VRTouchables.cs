@@ -14,7 +14,7 @@ namespace BendyVR.VR
             public Collider Collider;
             public Bounds Area => Renderer != null ? Renderer.bounds : Collider.bounds;
             public GameObject Object => Renderer != null ? Renderer.gameObject : Collider.gameObject;
-            public readonly bool[] Touching = new bool[2];
+            public readonly bool[] Touching = new bool[3]; // the two hands, then the head
             public bool KeepTrigger;
             public float NextTap;
             public bool Lights;          // lights up for a moment when pressed, as the game lights it (the lift buttons)
@@ -206,6 +206,37 @@ namespace BendyVR.VR
                     }
                     t.Touching[h] = touching;
                 }
+            }
+            HeadPress(ws);
+        }
+
+        /// <summary>The head presses buttons too (those that light, or are named as buttons): leaning into one taps it.</summary>
+        private static void HeadPress(float ws)
+        {
+            if (VRRig.Head == null) return;
+            var ball = VRLevers.HeadBall();
+            var head = (Vector3)ball;
+            foreach (var t in Items)
+            {
+                try
+                {
+                    if (!Alive(t) || !t.Object.activeInHierarchy) continue;
+                    if (!t.Lights && ((Component)t.Interactable).name.IndexOf("button", StringComparison.OrdinalIgnoreCase) < 0) { t.Touching[2] = false; continue; }
+                    var b = t.Area;
+                    if (t.Lights) b.Expand(ButtonMarginMetres * 2f * ws);
+                    bool touching = b.SqrDistance(head) <= ball.w * ball.w;
+                    if (touching && !t.Touching[2] && t.Interactable.Active && Time.unscaledTime >= t.NextTap)
+                    {
+                        t.NextTap = Time.unscaledTime + 0.25f;
+                        AllowInteract = true;
+                        try { t.Interactable.Interact(); }
+                        catch (Exception e) { ModLog.Warning($"[VR] Head press: {e.Message}"); }
+                        finally { AllowInteract = false; }
+                        if (t.Lights) LightUp(t);
+                    }
+                    t.Touching[2] = touching;
+                }
+                catch { /* gone */ }
             }
         }
     }

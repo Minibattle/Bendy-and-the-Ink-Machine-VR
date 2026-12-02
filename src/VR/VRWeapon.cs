@@ -20,12 +20,12 @@ namespace BendyVR.VR
         private const float WhooshSpeedMetres = 2.5f;
         private const float WhooshTravelMetres = 0.2f;
         private const float HeadRadiusMetres = 0.035f;
+        private const float MaxKnockMetres = 6f;
         private const float BodyRadiusMetres = 0.025f;
         private const float GripDepthMetres = 0.015f;  // the handle sits inside the fist, toward the palm
         private const float GripBackMetres = 0.015f;   // and just behind the centre of the palm
         private const float ContactSkinMetres = 0.004f;
         private const float MaxLagMetres = 0.5f;
-        private const float MaxKnockMetres = 6f;
         private const float StrikeCooldown = 0.3f;
         private const float WhooshCooldown = 0.5f;
         private const float FlightSeconds = 0.8f;
@@ -39,6 +39,10 @@ namespace BendyVR.VR
         private sealed class Profile
         {
             public Vector3 Grip, Handle, Blade, Tip;
+            // A melee weapon's whole length for hits: across its head, then down the handle to the butt. The first
+            // HeadCount are on the head (a larger ball). Null: the hit test uses Points.
+            public Vector3[] StrikePoints;
+            public int HeadCount = 1;
             public Vector3 Centre;     // where its weight is: a thrown gun turns about this
             public Vector3[] Points;   // spread over the whole weapon, each swept for hits
         }
@@ -100,7 +104,7 @@ namespace BendyVR.VR
         private static readonly HashSet<IntPtr> FakeIds = new HashSet<IntPtr>();
         private const float StationReachMetres = 3f;
         private const float AimSlackMetres = 0.12f;
-        private const float CatchMetres = 0.16f;
+        private const float CatchMetres = 0.35f; // a thrown weapon is caught this far from the palm
 
         /// <summary>True while a weapon model is actually out in the hand.</summary>
         public static bool HasWeapon
@@ -169,7 +173,16 @@ namespace BendyVR.VR
                 // Melee weapons and guns are both taken by hand where they lie (the tommy gun at its station).
                 if (weapon == null || weapon.m_Interaction == null) return;
                 if (weapon.TryCast<MeleeWeapon>() == null && weapon.TryCast<GunWeapon>() == null) return;
-                if (!PickupIds.Add(weapon.m_Interaction.Pointer)) return;
+                var id = weapon.m_Interaction.Pointer;
+                if (PickupIds.Contains(id))
+                {
+                    // Known by this address. If the weapon kept for it is gone (chapter 4's Boris fight makes pipe after
+                    // pipe, and a new one can land where a destroyed one was), this one takes its place: before, it was
+                    // never taken on, and with its trigger blocked it could not be picked up at all.
+                    if (Pickups.Exists(w => Alive(w) && w.Pointer == weapon.Pointer)) return;
+                    Pickups.RemoveAll(w => !Alive(w) || w.Pointer == weapon.Pointer);
+                }
+                PickupIds.Add(id);
                 Pickups.Add(weapon);
             }
             catch (Exception e) { ModLog.Warning($"[VR] Weapon pickup: {e.Message}"); }
@@ -237,7 +250,7 @@ namespace BendyVR.VR
                 try
                 {
                     var fake = s.m_TommyGunFake;
-                    if (fake == null || !fake.Active || !((Component)fake).gameObject.activeInHierarchy) continue;
+                    if (!FakeShown(s, fake)) continue;
                     bool near = false;
                     foreach (var r in ((Component)fake).GetComponentsInChildren<Renderer>())
                         if (r.enabled && r.bounds.SqrDistance(palm) <= GrabMetres * ws * GrabMetres * ws) { near = true; break; }
@@ -255,6 +268,52 @@ namespace BendyVR.VR
 
         private const float WalkUpMetres = 1.1f;
         private static float _walkUpWait;
+
+        // The station's door, as the game moves it. The melting tommy gun is set out before the door opens, so
+        // walking up to it (or gripping it) then would play its moment behind a shut door: the chapter waits for
+        // that moment and never got it (a softlock). It is only reachable once the door has finished opening.
+        private const float AfterOpenSeconds = 0.25f;  // the door's last bit of easing
+        private const float OpenGiveUpSeconds = 8f;    // if the game never reports the door open, it is open by now
+        private static readonly Dictionary<IntPtr, (float since, bool open)> Doors = new Dictionary<IntPtr, (float, bool)>();
+
+        internal static void StationOpening(CH3WeaponStation s) { try { Doors[s.Pointer] = (Time.unscaledTime, false); } catch { } }
+        internal static void StationOpened(CH3WeaponStation s) { try { Doors[s.Pointer] = (Time.unscaledTime, true); } catch { } }
+        internal static void StationClosing(CH3WeaponStation s) { try { Doors[s.Pointer] = (float.MaxValue, false); } catch { } }
+
+        /// <summary>Whether the station's door is all the way open, so what it holds can be seen.</summary>
+        private static bool DoorOpen(CH3WeaponStation s)
+        {
+            if (!Doors.TryGetValue(s.Pointer, out var d)) return true; // never opened or closed since the level loaded: as the save left it
+            float t = Time.unscaledTime - d.since;
+            return d.open ? t >= AfterOpenSeconds : t >= OpenGiveUpSeconds;
+        }
+
+        /// <summary>The melting tommy gun is out where it can be seen: active, its door open and it drawn.</summary>
+        private static bool FakeShown(CH3WeaponStation s, CH3MeltingTommyGun fake)
+        {
+            if (fake == null || !fake.Active || !((Component)fake).gameObject.activeInHierarchy || !DoorOpen(s)) return false;
+            bool drawn = false;
+            var parts = fake.m_RenderObjects;
+            if (parts != null && parts.Length > 0) { foreach (var r in parts) if (r != null && r.enabled && r.gameObject.activeInHierarchy) { drawn = true; break; } }
+            else foreach (var r in ((Component)fake).GetComponentsInChildren<Renderer>()) if (r.enabled && r.TryCast<ParticleSystemRenderer>() == null) { drawn = true; break; }
+            return drawn;
+        }
+
+        /// <summary>For tests: one look at whether the player has walked up to the melting tommy gun.</summary>
+        internal static void DebugWalkUp(float ws) { _walkUpWait = 0f; TryWalkUpToFake(ws); }
+
+        internal static string DebugFake()
+        {
+            foreach (var s in Stations)
+                try
+                {
+                    var f = s.m_TommyGunFake;
+                    bool known = Doors.TryGetValue(s.Pointer, out var d);
+                    return $"door {(known ? (d.since == float.MaxValue ? "closing/closed" : $"{(d.open ? "opened" : "opening")} {Time.unscaledTime - d.since:F2}s ago") : "untouched")} doorOpen={DoorOpen(s)} fake active={f?.Active} shown={(f != null && ((Component)f).gameObject.activeInHierarchy)} reachable={FakeShown(s, f)}";
+                }
+                catch (Exception e) { return e.Message; }
+            return "no station";
+        }
 
         /// <summary>
         /// Walking up to the melting tommy gun plays its moment, as reaching for it would. It can't be taken, and the
@@ -275,7 +334,7 @@ namespace BendyVR.VR
                 try
                 {
                     var fake = s.m_TommyGunFake;
-                    if (fake == null || !fake.Active || fake.isInteracted || !((Component)fake).gameObject.activeInHierarchy) continue;
+                    if (fake == null || fake.isInteracted || !FakeShown(s, fake)) continue;
                     bool near = false;
                     // Its collider, not its renderers: the ink particles report empty bounds at the world's origin.
                     foreach (var c in ((Component)fake).GetComponentsInChildren<Collider>())
@@ -301,6 +360,7 @@ namespace BendyVR.VR
         {
             Stations.RemoveAll(s => { try { return s == null || ((Component)s).gameObject == null; } catch { return true; } });
             FakeIds.Clear();
+            Doors.Clear();
             foreach (var s in Stations) try { if (s.m_TommyGunFake != null) FakeIds.Add(s.m_TommyGunFake.Pointer); } catch { /* gone */ }
             Pickups.RemoveAll(w => !Alive(w));
             PickupIds.Clear();
@@ -637,9 +697,12 @@ namespace BendyVR.VR
         /// Any part of the weapon striking something during a real swing is a hit. The swing is measured relative to the
         /// player, so walking around with the weapon never counts as swinging it.
         /// </summary>
+        private static Vector3[] StrikePoints => _profile.StrikePoints ?? _profile.Points;
+        private static float StrikeRadius(int i, float ws) => (i < _profile.HeadCount ? HeadRadiusMetres : BodyRadiusMetres) * ws;
+
         private static void CheckStrike(Hand hand, Vector3 grip, Quaternion rotation, float dt, float ws)
         {
-            var points = _profile.Points;
+            var points = StrikePoints;
             var tipLocal = VRRig.Origin.InverseTransformPoint(HeldPoint(grip, rotation, _profile.Tip)); // real metres
             if (!_tipValid || _lastPoints.Length != points.Length)
             {
@@ -677,7 +740,7 @@ namespace BendyVR.VR
                 var step = now - from;
                 float distance = step.magnitude;
                 if (distance < 1e-5f) continue;
-                float radius = (i == 0 ? HeadRadiusMetres : BodyRadiusMetres) * ws;
+                float radius = StrikeRadius(i, ws);
                 if (Physics.SphereCast(from, radius, step / distance, out var hit, distance, mask) && (!struck || hit.distance < best.distance))
                 {
                     best = hit;
@@ -686,7 +749,7 @@ namespace BendyVR.VR
             }
             if (swinging && !struck && Revealed.Count > 0)
                 for (int i = 0; i < points.Length && !struck; i++)
-                    if (StruckRevealed(_lastPoints[i], (i == 0 ? HeadRadiusMetres : BodyRadiusMetres) * ws, out var inside)) { best = inside; struck = true; }
+                    if (StruckRevealed(_lastPoints[i], StrikeRadius(i, ws), out var inside)) { best = inside; struck = true; }
             HideRising();
             if (!struck) return;
 
@@ -702,7 +765,7 @@ namespace BendyVR.VR
 
         /// <summary>
         /// The weapon stops at solid geometry and slides along it, as carried items do. It rejoins the real hand if that
-        /// gets far past a wall. Loose props in its way get knocked aside.
+        /// gets far past a wall, and at enemies. Loose props in its way get knocked aside.
         /// </summary>
         private static Vector3 SolveCollision(Vector3 target, Quaternion rotation, float dt, float ws)
         {
@@ -716,7 +779,6 @@ namespace BendyVR.VR
 
             var points = _profile.Points;
             float skin = ContactSkinMetres * ws;
-            int propMask = 1 << VRRegularInteractables.PassThroughLayer;
             var solved = target;
             for (int pass = 0; pass < 2; pass++)
             {
@@ -730,10 +792,11 @@ namespace BendyVR.VR
                     var direction = step / distance;
                     float radius = (i == 0 ? HeadRadiusMetres : BodyRadiusMetres) * ws;
 
-                    if (pass == 0 && dt > 1e-4f && Physics.SphereCast(from, radius, direction, out var prop, distance, propMask, QueryTriggerInteraction.Ignore))
+                    if (pass == 0 && dt > 1e-4f && Physics.SphereCast(from, radius, direction, out var prop, distance, 1 << VRRegularInteractables.Layer, QueryTriggerInteraction.Ignore))
                         VRRegularInteractables.Knock(prop.collider, Vector3.ClampMagnitude(step / dt, MaxKnockMetres * ws));
 
-                    bool solid = Physics.SphereCast(from, radius, direction, out var hit, distance + skin, VRHandPhysics.WorldMask, QueryTriggerInteraction.Ignore);
+                    // The world stops it, and so do enemies' bodies.
+                    bool solid = Physics.SphereCast(from, radius, direction, out var hit, distance + skin, VRHandPhysics.WorldMask | VRRegularInteractables.EnemyMask, QueryTriggerInteraction.Ignore);
                     // An open door stands on the props' layer so the player can walk through it; it still stops the axe.
                     if (VRDoors.Count > 0 && VRDoors.CastDoors(from, direction, distance + skin, radius, out var doorHit)
                         && (!solid || doorHit.distance < hit.distance)) { hit = doorHit; solid = true; }
@@ -1017,10 +1080,10 @@ namespace BendyVR.VR
             // (the game ignored that), and a sweep never finds a body the weapon is already inside.
             if (Revealed.Count > 0 && (!thrownHit || hit.collider.isTrigger))
             {
-                var points = _profile.Points;
+                var points = StrikePoints;
                 for (int i = 0; i < points.Length; i++)
                 {
-                    float radius = (i == 0 ? HeadRadiusMetres : BodyRadiusMetres) * ws * 1.5f;
+                    float radius = StrikeRadius(i, ws) * 1.5f;
                     var at = HeldPoint(Vector3.Lerp(_gripPos, nextGrip, thrownHit ? along : 1f), nextRot, points[i]);
                     if (!StruckRevealed(at, radius, out var body)) continue;
                     hit = body;
@@ -1054,7 +1117,7 @@ namespace BendyVR.VR
             along = 1f;
             bool found = false;
             int mask = ~_melee.m_IgnoreLayers.value | (1 << VRRegularInteractables.PassThroughLayer);
-            var points = _profile.Points;
+            var points = StrikePoints; // the whole weapon, as in the hand
             for (int i = 0; i < points.Length; i++)
             {
                 var from = HeldPoint(_gripPos, _flyRot, points[i]);
@@ -1062,7 +1125,7 @@ namespace BendyVR.VR
                 float distance = step.magnitude;
                 if (distance < 1e-5f) continue;
                 var direction = step / distance;
-                float radius = (i == 0 ? HeadRadiusMetres : BodyRadiusMetres) * ws;
+                float radius = StrikeRadius(i, ws);
 
                 bool solid = VRBoat.CastThrown(from, radius, direction, distance, mask, QueryTriggerInteraction.Ignore, out var hit);
                 // Enemies can be hit through their trigger volumes, but the level's invisible event zones never stop the axe.
@@ -1133,7 +1196,7 @@ namespace BendyVR.VR
             {
                 var hand = (Hand)h;
                 var s = VRInput.Get(hand);
-                if (!s.PoseValid || !s.GripDown || !Free(hand)) continue; // pressed as it reaches the hand, not a hand closed beforehand
+                if (!s.PoseValid || !s.GripFresh() || !Free(hand)) continue; // squeezed as it comes, or just before
                 var palm = VRHandPhysics.Palm(hand);
                 foreach (var p in _profile.Points)
                 {
@@ -1707,12 +1770,57 @@ namespace BendyVR.VR
             var butt = grip;
             butt[along] = buttEnd;
             profile.Points = new[] { tip, back, top, neck, middle, grip, butt };
+            // For hits the whole weapon counts, not only its edge: points close together across the head and all the
+            // way down the handle, so nothing slips between them. (Wall contact keeps the few above: it runs every frame.)
+            // Spaced no wider than the balls swept along them, so even a thin plank cannot pass between two.
+            var strike = new List<Vector3>();
+            for (int k = 0; k <= 5; k++) strike.Add(Vector3.Lerp(tip, back, k / 5f));      // the head: edge to back,
+            for (int k = 1; k <= 4; k++) strike.Add(Vector3.Lerp(back, top, k / 4f));      // back to top,
+            for (int k = 1; k < 4; k++) strike.Add(Vector3.Lerp(top, tip, k / 4f));       // top to edge
+            int head = strike.Count;
+            for (int k = 0; k <= 24; k++) strike.Add(Vector3.Lerp(top, butt, k / 24f));    // the handle, top to butt
+            profile.StrikePoints = strike.ToArray();
+            profile.HeadCount = head;
             return profile;
         }
 
         // ------------------------------------------------------------------ development check
 
         /// <summary>Flies the weapon past a block placed in the path of one part of it, and reports whether that counts as a hit.</summary>
+        /// <summary>For tests: a small block halfway between two of the weapon's outline points (where a blow could slip
+        /// past before), and whether the thrown weapon now hits it.</summary>
+        internal static string DebugThrownBetween(MeleeWeapon weapon, Transform parent, int part)
+        {
+            _weaponParent = parent;
+            _melee = weapon;
+            FindMesh(weapon);
+            if (_profile == null) return "no mesh";
+            if (part + 1 >= _profile.Points.Length) return "done";
+            const float ws = 3.05f;
+            var start = new Vector3(300f, -4300f, 300f);
+            var rotation = MeshRotation(Vector3.up, Vector3.right);
+            var velocity = Vector3.forward * 10f;
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var mid = Vector3.Lerp(_profile.Points[part], _profile.Points[part + 1], 0.5f);
+            block.transform.position = HeldPoint(start + velocity * 0.3f, rotation, mid);
+            block.transform.localScale = Vector3.one * 0.04f;
+            Physics.SyncTransforms();
+            string result = "missed";
+            _gripPos = start;
+            _flyRot = rotation;
+            for (int frame = 0; frame < 60; frame++)
+            {
+                var next = _gripPos + velocity * 0.0111f;
+                if (FindThrownHit(next, rotation, ws, out var hit, out _)) { result = $"hit on frame {frame}"; break; }
+                _gripPos = next;
+            }
+            UnityEngine.Object.DestroyImmediate(block);
+            Physics.SyncTransforms();
+            _melee = null;
+            float gap = (HeldPoint(Vector3.zero, rotation, _profile.Points[part]) - HeldPoint(Vector3.zero, rotation, _profile.Points[part + 1])).magnitude;
+            return $"{result} (outline points {gap / ws * 100f:F0} cm apart; {(_profile.StrikePoints != null ? _profile.StrikePoints.Length : 0)} strike points)";
+        }
+
         internal static string DebugThrownPart(MeleeWeapon weapon, Transform parent, int part)
         {
             _weaponParent = parent;

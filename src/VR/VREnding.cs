@@ -210,9 +210,7 @@ namespace BendyVR.VR
             Portal = true;
             _through = false;
             foreach (var r in Shown) try { if (r != null) r.enabled = true; } catch { }
-            // The door opens on chapter 1: its own image effects from now on, not only once you are through (until then
-            // it looked wrong through the doorway, then suddenly right).
-            UseChapter1Effects();
+            // The cameras keep the apartment's image effects throughout: chapter 1's are never used in the ending.
             UseChapter1Reach();
             ModLog.Msg("[VR] Ending: through the front door lies chapter 1's first room.");
         }
@@ -222,7 +220,6 @@ namespace BendyVR.VR
         {
             _guarding = false;
             EndFilm();
-            RestoreApartmentEffects();
             RestoreApartmentReach();
             if (!_loading) Unsuppress();
             if (!Portal && !_ready && !_loading) return;
@@ -277,91 +274,7 @@ namespace BendyVR.VR
                     foreach (var l in root.GetComponentsInChildren<Light>()) if (l.enabled) { l.enabled = false; AptLightsOff.Add(l); }
             }
             catch { }
-            UseChapter1Effects();
             ModLog.Msg("[VR] Ending: through the door; the apartment is gone.");
-        }
-
-        // The game's picture is finished by an image-effect profile on each camera, and it is the apartment's camera
-        // that still draws you through the door. Its profile (its colour grading, grain, bloom) made chapter 1 look
-        // wrong: once through, the cameras use chapter 1's own camera's profile, and get their own back at the end.
-        private static readonly List<(UnityEngine.PostProcessing.PostProcessingBehaviour pp, UnityEngine.PostProcessing.PostProcessingProfile profile)> SwappedEffects =
-            new List<(UnityEngine.PostProcessing.PostProcessingBehaviour, UnityEngine.PostProcessing.PostProcessingProfile)>();
-
-        private static void UseChapter1Effects()
-        {
-            try
-            {
-                var theirs = new Dictionary<string, UnityEngine.PostProcessing.PostProcessingProfile>();
-                UnityEngine.PostProcessing.PostProcessingProfile any = null;
-                foreach (var root in _ch1.GetRootGameObjects())
-                    foreach (var pp in root.GetComponentsInChildren<UnityEngine.PostProcessing.PostProcessingBehaviour>(true))
-                    {
-                        if (pp.profile == null) continue;
-                        theirs[pp.name] = pp.profile;
-                        any ??= pp.profile;
-                    }
-                // The game camera comes with the player in each chapter, so chapter 1 usually has none lying asleep: its
-                // profiles are found by name instead. The apartment's are chapter 1's with "Apartment" on the end
-                // (PostProcessing_DepthFXApartment is chapter 1's PostProcessing_DepthFX).
-                var byName = new Dictionary<string, UnityEngine.PostProcessing.PostProcessingProfile>();
-                foreach (var prof in Resources.FindObjectsOfTypeAll<UnityEngine.PostProcessing.PostProcessingProfile>())
-                    if (prof != null && !byName.ContainsKey(prof.name)) byName[prof.name] = prof;
-                var gc = GameManager.Instance.GameCamera;
-                foreach (var cam in new[] { gc.Camera, gc.WeaponCamera })
-                {
-                    if (cam == null) continue;
-                    var pp = cam.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>();
-                    if (pp == null || pp.profile == null) continue;
-                    if (SwappedEffects.Exists(s => s.pp.Pointer == pp.Pointer)) continue; // done when the door opened
-                    string mine = pp.profile.name;
-                    UnityEngine.PostProcessing.PostProcessingProfile want = null;
-                    if (theirs.TryGetValue(pp.name, out var p)) want = p;
-                    else if (mine.EndsWith("Apartment") && byName.TryGetValue(mine.Substring(0, mine.Length - "Apartment".Length), out var named)) want = named;
-                    else if (mine == "PostProcessing_ColorFXApartment") want = Chapter1ColourFrom(pp.profile);
-                    else want = any;
-                    if (want == null) { ModLog.Msg($"[VR] Ending: no chapter 1 counterpart for {cam.name}'s {mine}; kept."); continue; }
-                    if (pp.profile.Pointer == want.Pointer) continue;
-                    SwappedEffects.Add((pp, pp.profile));
-                    pp.profile = want;
-                    ModLog.Msg($"[VR] Ending: {cam.name} now finishes its picture as chapter 1's camera does ({want.name}).");
-                }
-                VRPostEffects.Apply(); // the VR settings, on chapter 1's profile too
-            }
-            catch (Exception e) { ModLog.Warning($"[VR] Ending: chapter 1's image effects: {e.Message}"); }
-        }
-
-        private static UnityEngine.PostProcessing.PostProcessingProfile _ch1Colour;
-
-        /// <summary>
-        /// Chapter 1's colour profile (PostProcessing_ColorFX) comes with its player and is not loaded at the end of the
-        /// game. Measured side by side, the apartment's differs from it in two settings only: a warmer colour temperature
-        /// (20, chapter 1's 0) and stronger bloom (0.08, chapter 1's 0.05). A copy with chapter 1's values stands in.
-        /// </summary>
-        private static UnityEngine.PostProcessing.PostProcessingProfile Chapter1ColourFrom(UnityEngine.PostProcessing.PostProcessingProfile apartment)
-        {
-            if (_ch1Colour != null) return _ch1Colour;
-            var copy = UnityEngine.Object.Instantiate(apartment);
-            copy.name = "PostProcessing_ColorFX (BendyVR copy)";
-            copy.hideFlags = HideFlags.DontUnloadUnusedAsset;
-            var g = copy.colorGrading.settings;
-            var basic = g.basic;
-            basic.temperature = 0f;
-            g.basic = basic;
-            copy.colorGrading.settings = g;
-            var b = copy.bloom.settings;
-            var bloom = b.bloom;
-            bloom.intensity = 0.05f;
-            b.bloom = bloom;
-            copy.bloom.settings = b;
-            _ch1Colour = copy;
-            ModLog.Msg($"[VR] Ending: chapter 1's colour made from the apartment's (temperature {copy.colorGrading.settings.basic.temperature:F0}, bloom {copy.bloom.settings.bloom.intensity:F2}).");
-            return copy;
-        }
-
-        private static void RestoreApartmentEffects()
-        {
-            foreach (var (pp, profile) in SwappedEffects) try { if (pp != null) pp.profile = profile; } catch { }
-            SwappedEffects.Clear();
         }
 
         // ------------------------------------------------------------------ the apartment's furniture and Joey

@@ -26,8 +26,9 @@ namespace BendyVR.VR
         private static readonly Vector3 PanelPos = new Vector3(-39.80f, 3.66f, 1.825f);
         private static readonly Vector3 PanelNormal = new Vector3(0.882f, 0.471f, 0f).normalized;
 
-        private static readonly List<Vector4>[] HandPoints = { new List<Vector4>(24), new List<Vector4>(24) };
-        private static readonly bool[] PointsReady = new bool[2];
+        // The two hands, then the head (a single ball), which presses buttons too.
+        private static readonly List<Vector4>[] HandPoints = { new List<Vector4>(24), new List<Vector4>(24), new List<Vector4>(1) };
+        private static readonly bool[] PointsReady = new bool[3];
         private const float NearButtonMetres = 0.5f;
         private static readonly Dictionary<IntPtr, bool> ProjectorOn = new Dictionary<IntPtr, bool>();
 
@@ -42,7 +43,7 @@ namespace BendyVR.VR
             public Vector3 Center, Normal;
             public float Depress;
             public bool Latched;
-            public readonly bool[] Armed = new bool[2];
+            public readonly bool[] Armed = new bool[3];
         }
 
         private static readonly List<Button> Buttons = new List<Button>();
@@ -203,7 +204,8 @@ namespace BendyVR.VR
             if (Buttons.Count == 0 || VRRig.Mode != RigMode.Game) return;
             float dt = Time.unscaledDeltaTime;
             float near = NearButtonMetres * VRRig.WorldScale;
-            PointsReady[0] = PointsReady[1] = false;
+            PointsReady[0] = PointsReady[1] = PointsReady[2] = false;
+            bool headOk = VRRig.Head != null && !VRUI.LaserActive;
             for (int i = 0; i < Buttons.Count; i++)
             {
                 var b = Buttons[i];
@@ -219,15 +221,25 @@ namespace BendyVR.VR
 
                 float target = 0;
                 Hand touching = Hand.Left;
-                bool touched = false;
-                for (int h = 0; h < 2; h++)
+                bool touched = false, byHead = false;
+                for (int h = 0; h < 3; h++)
                 {
-                    var hand = (Hand)h;
-                    if (!VRInput.Get(hand).PoseValid) { b.Armed[h] = false; continue; }
+                    var hand = (Hand)Mathf.Min(h, 1);
+                    if (h == 2)
+                    {
+                        // The head: one ball, pressing as a hand does.
+                        if (!headOk) { b.Armed[h] = false; continue; }
+                        if (!PointsReady[h]) { HandPoints[h].Clear(); HandPoints[h].Add(VRLevers.HeadBall()); PointsReady[h] = true; }
+                        if (((Vector3)HandPoints[h][0] - b.Center).sqrMagnitude > near * near) { b.Armed[h] = true; continue; }
+                    }
+                    else
+                    {
+                        if (!VRInput.Get(hand).PoseValid) { b.Armed[h] = false; continue; }
 
-                    // The lowest part of the hand over the cap: fingertip, knuckle or palm all count.
-                    if ((VRHandPhysics.Palm(hand) - b.Center).sqrMagnitude > near * near) { b.Armed[h] = true; continue; }
-                    if (!PointsReady[h]) { VRHands.GetContactPoints(hand, HandPoints[h]); PointsReady[h] = true; }
+                        // The lowest part of the hand over the cap: fingertip, knuckle or palm all count.
+                        if ((VRHandPhysics.Palm(hand) - b.Center).sqrMagnitude > near * near) { b.Armed[h] = true; continue; }
+                        if (!PointsReady[h]) { VRHands.GetContactPoints(hand, HandPoints[h]); PointsReady[h] = true; }
+                    }
                     float capRadius = CapRadius * b.Size, capHeight = CapHeight * b.Size;
                     float lowest = float.MaxValue;
                     foreach (var p in HandPoints[h])
@@ -245,7 +257,7 @@ namespace BendyVR.VR
                     if (!b.Armed[h]) continue;
 
                     float d = Mathf.Clamp(capHeight - lowest, 0, Travel * b.Size);
-                    if (d > target) { target = d; touching = hand; touched = true; }
+                    if (d > target) { target = d; touching = hand; touched = true; byHead = h == 2; }
                 }
 
                 b.Depress = target >= b.Depress ? target : Mathf.MoveTowards(b.Depress, target, 0.35f * dt);
@@ -254,7 +266,7 @@ namespace BendyVR.VR
                 if (!b.Latched && touched && b.Depress >= Travel * b.Size * 0.75f)
                 {
                     b.Latched = true;
-                    VRInput.Haptic(touching, 0.06f, 0.9f);
+                    if (!byHead) VRInput.Haptic(touching, 0.06f, 0.9f);
                     if (b.OneShot) ApplyLit(b, false);
                     AllowInteract = true;
                     try { b.Target.Interact(); }
@@ -264,7 +276,7 @@ namespace BendyVR.VR
                 else if (b.Latched && b.Depress < Travel * b.Size * 0.25f)
                 {
                     b.Latched = false;
-                    if (touched) VRInput.Haptic(touching, 0.02f, 0.3f);
+                    if (touched && !byHead) VRInput.Haptic(touching, 0.02f, 0.3f);
                 }
             }
         }

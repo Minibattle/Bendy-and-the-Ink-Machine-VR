@@ -17,7 +17,7 @@ namespace BendyVR
     /// </summary>
     internal static class VRUpdater
     {
-        public const string Version = "1.0";
+        public const string Version = "1.1";
         private const string LatestRelease = "https://api.github.com/repos/Minibattle/Bendy-and-the-Ink-Machine-VR/releases/latest";
         private const string AssetPrefix = "Update-Files";
         private const string OldSuffix = ".bendyvr-old";

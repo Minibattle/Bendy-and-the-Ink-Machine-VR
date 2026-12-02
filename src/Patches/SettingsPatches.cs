@@ -38,7 +38,7 @@ namespace BendyVR.Patches
 
     internal static class OptionsMenuVR
     {
-        public const string VrGraphicsLabel = "VR Graphics";
+        public const string VrGraphicsLabel = "VR Settings";
 
         private static readonly string[] HiddenSettings =
         {

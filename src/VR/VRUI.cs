@@ -532,6 +532,29 @@ namespace BendyVR.VR
         private static float _backdropStart, _backdropSeconds;
 
         public static bool TitleShowing => _titleUp;
+
+        private static MainSubtitlesController _subs;
+        private static float _nextSubsScan;
+
+        /// <summary>A subtitle line is on screen (the game empties the text when a line ends).</summary>
+        public static bool SubtitleShowing
+        {
+            get
+            {
+                try
+                {
+                    if (_subs == null && Time.unscaledTime >= _nextSubsScan)
+                    {
+                        _nextSubsScan = Time.unscaledTime + 2f;
+                        foreach (var s in UnityEngine.Object.FindObjectsOfType<MainSubtitlesController>()) { _subs = s; break; }
+                    }
+                    if (_subs == null) return false;
+                    var t = _subs.m_SubtitleText;
+                    return t != null && ((Component)t).gameObject.activeInHierarchy && !string.IsNullOrEmpty(t.text) && t.color.a > 0.05f;
+                }
+                catch { _subs = null; return false; }
+            }
+        }
         public static RenderTexture UiTexture => _uiRt;
         public static float TitleBackdropAlpha => _backdropMat != null ? _backdropMat.color.a : 0f;
 

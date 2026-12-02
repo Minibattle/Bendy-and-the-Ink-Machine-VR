@@ -5,8 +5,9 @@ using UnityEngine;
 namespace BendyVR.VR
 {
     /// <summary>
-    /// Chapter 3's safehouse: Boris reacts when you walk up to him, and the hand carrying the bowl of soup is hidden
-    /// while it carries it. Checked a few times a second, not every frame.
+    /// Chapter 3's safehouse: Boris reacts when you walk up to him. The cooked soup is a story item: grip the pot to
+    /// take it, and it goes into the inventory (the game's bowl in the hand is not drawn), to be pushed into Boris's
+    /// bowl by hand like any other carried item. Checked a few times a second, apart from the grip.
     /// </summary>
     internal static class VRChapter3
     {
@@ -30,6 +31,13 @@ namespace BendyVR.VR
                 }
                 foreach (var c in Resources.FindObjectsOfTypeAll<CH3SafehouseController>())
                     if (((Component)c).gameObject.scene.IsValid()) _safehouse = c;
+                // The soup: carried in the inventory once taken from the pot, and put into Boris's bowl by hand.
+                if (_safehouse != null && _safehouse.m_CarryBowl != null && _safehouse.m_BorisBowl != null)
+                {
+                    var bowl = _safehouse.m_CarryBowl;
+                    VRItemDock.AddCarried(bowl.transform, _safehouse.m_BorisBowl, ((Component)_safehouse.m_BorisBowl).transform,
+                        () => { try { return bowl != null && bowl.activeInHierarchy; } catch { return false; } });
+                }
                 // The toolbox holding the lever handle stays open until the handle is taken, so the hand reaching
                 // in for it gets the handle and not the lid.
                 if (_safehouse != null && _safehouse.m_Toolbox != null && _safehouse.m_SafehouseLever != null && _safehouse.m_SafehouseLever.m_Handle != null)
@@ -71,6 +79,48 @@ namespace BendyVR.VR
         }
 
         public static bool AllowInteract { get; private set; }
+
+        /// <summary>The pot of cooked soup: taken with a grip, not with trigger.</summary>
+        public static bool IsSoupPot(Interactable i)
+        {
+            try { return i != null && _safehouse != null && _safehouse.m_FullPot != null && i.Pointer == _safehouse.m_FullPot.Pointer; }
+            catch { return false; }
+        }
+
+        private const float PotReachMetres = 0.25f;
+
+        /// <summary>Per frame: a grip at the pot of cooked soup takes the soup.</summary>
+        private static void TryTakeSoup()
+        {
+            Interactable pot;
+            try { pot = _safehouse != null ? _safehouse.m_FullPot : null; } catch { _safehouse = null; return; }
+            if (pot == null || VRUI.LaserActive) return;
+            try
+            {
+                if (!pot.Active || !((Component)pot).gameObject.activeInHierarchy) return;
+                float reach = PotReachMetres * VRRig.WorldScale;
+                for (int h = 0; h < 2; h++)
+                {
+                    var s = VRInput.Get((Hand)h);
+                    if (!s.GripDown || !s.PoseValid || VRHands.HoldsAnything((Hand)h)) continue;
+                    var palm = VRHandPhysics.Palm((Hand)h);
+                    bool near = false;
+                    foreach (var c in ((Component)pot).GetComponentsInChildren<Collider>())
+                        if (c.enabled && c.bounds.SqrDistance(palm) <= reach * reach) { near = true; break; }
+                    if (!near)
+                        foreach (var r in ((Component)pot).GetComponentsInChildren<Renderer>())
+                            if (r.enabled && r.bounds.SqrDistance(palm) <= reach * reach) { near = true; break; }
+                    if (!near) continue;
+                    VRInput.Haptic((Hand)h, 0.05f, 0.7f);
+                    AllowInteract = true;
+                    try { pot.Interact(); }
+                    finally { AllowInteract = false; }
+                    ModLog.Msg("[VR] Soup taken from the pot: into the inventory.");
+                    return;
+                }
+            }
+            catch (Exception e) { ModLog.Warning($"[VR] Soup pot: {e.Message}"); }
+        }
 
         /// <summary>Boris's bowl: the soup is poured into it by bringing the carried bowl to it, not with trigger.</summary>
         public static bool IsBorisBowl(Interactable i)
@@ -114,6 +164,22 @@ namespace BendyVR.VR
             if (_bowlHand >= 0) VRInput.Haptic((Hand)_bowlHand, 0.08f, 0.8f);
         }
 
+        /// <summary>For tests: the soup taken from the pot as a grip there does, then the carried bowl hidden as each update does.</summary>
+        internal static string DebugTakeSoup()
+        {
+            if (_safehouse == null) return "no safehouse";
+            var pot = _safehouse.m_FullPot;
+            if (pot == null) return "no pot";
+            bool physical = BendyVR.Patches.InteractionSource.IsPhysical(pot);
+            AllowInteract = true;
+            try { pot.Interact(); } finally { AllowInteract = false; }
+            var bowl = _safehouse.m_CarryBowl;
+            UpdateBowl(VRRig.WorldScale);
+            int drawn = 0;
+            if (bowl != null) foreach (var r in bowl.GetComponentsInChildren<Renderer>()) if (r.enabled) drawn++;
+            return $"pot trigger-proof={physical}, pot still offered={pot.Active}, bowl carried={(bowl != null && bowl.activeInHierarchy)}, bowl pieces drawn={drawn}";
+        }
+
         /// <summary>For tests: the carried bowl held at Boris's bowl.</summary>
         public static string DebugPour()
         {
@@ -138,6 +204,7 @@ namespace BendyVR.VR
         public static void Update()
         {
             if ((Boris.Count == 0 && _safehouse == null) || VRRig.Mode != RigMode.Game) return;
+            TryTakeSoup();
             if (Time.unscaledTime < _next) return;
             _next = Time.unscaledTime + 0.25f;
             float ws = VRRig.WorldScale;
@@ -168,27 +235,14 @@ namespace BendyVR.VR
             }
         }
 
-        /// <summary>The bowl the game puts in your hand replaces the hand while you carry it.</summary>
+        /// <summary>The bowl the game puts in your hand is in the inventory instead: it is not drawn there.</summary>
         private static void UpdateBowl(float ws)
         {
             GameObject bowl = null;
             try { bowl = _safehouse != null ? _safehouse.m_CarryBowl : null; } catch { _safehouse = null; }
-            if (bowl == null || !bowl.activeInHierarchy) { ShowBowlHand(); return; }
-
-            var r = bowl.GetComponentInChildren<Renderer>();
-            var at = r != null ? r.bounds.center : bowl.transform.position;
-            int best = -1; float bestD = 0.6f * ws;
-            for (int h = 0; h < 2; h++)
-            {
-                if (!VRInput.Get((Hand)h).PoseValid) continue;
-                float d = Vector3.Distance(VRHandPhysics.Palm((Hand)h), at);
-                if (d < bestD) { bestD = d; best = h; }
-            }
-            if (best != _bowlHand) ShowBowlHand();
-            TryPour(bowl, ws);
-            if (best < 0) return;
-            _bowlHand = best;
-            VRHands.SetHidden((Hand)best, true);
+            if (bowl == null || !bowl.activeInHierarchy) return;
+            foreach (var r in bowl.GetComponentsInChildren<Renderer>())
+                if (r.enabled) r.enabled = false;
         }
 
         private static void ShowBowlHand()

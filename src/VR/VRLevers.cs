@@ -17,6 +17,7 @@ namespace BendyVR.VR
 
         private sealed class Lever
         {
+            public bool TriggerToo;      // the trigger works it as well (chapter 5's handbrake)
             public Interactable Interactable;
             public Transform T;
             public Renderer Handle;
@@ -50,7 +51,7 @@ namespace BendyVR.VR
 
         private static readonly Dictionary<IntPtr, Lever> Levers = new Dictionary<IntPtr, Lever>();
         private static readonly Lever[] Held = new Lever[2];
-        private static readonly Push[] Pushing = new Push[2];
+        private static readonly Push[] Pushing = new Push[3]; // the two hands, then the head
         private static readonly List<Vector4> Points = new List<Vector4>(24);
         private static float _nextGlow;
 
@@ -205,7 +206,10 @@ namespace BendyVR.VR
         /// A handle the game turns by a set amount about one of its own axes (the Chapter 5 chute's handbrakes: 50
         /// degrees back about X). Pulled home by hand, the game's own swing runs from the start.
         /// </summary>
-        public static bool AddTurning(Interactable i, Transform t, Vector3 axis, float degrees, bool repeats = false)
+        /// <summary>A lever the trigger works as well as the hand.</summary>
+        public static bool TriggerWorks(Interactable i) => i != null && Levers.TryGetValue(i.Pointer, out var l) && l.TriggerToo;
+
+        public static bool AddTurning(Interactable i, Transform t, Vector3 axis, float degrees, bool repeats = false, bool triggerToo = false)
         {
             try
             {
@@ -213,7 +217,7 @@ namespace BendyVR.VR
                 Levers[i.Pointer] = new Lever
                 {
                     Interactable = i, T = t, Rotary = true, ClosedRot = t.localRotation, Axis = axis, MaxDegrees = degrees,
-                    FinishGameSwing = true, Handle = t.GetComponentInChildren<MeshRenderer>(true), Repeats = repeats,
+                    FinishGameSwing = true, Handle = t.GetComponentInChildren<MeshRenderer>(true), Repeats = repeats, TriggerToo = triggerToo,
                 };
                 return true;
             }
@@ -375,6 +379,7 @@ namespace BendyVR.VR
             }
 
             for (int h = 0; h < 2; h++) UpdatePush((Hand)h);
+            UpdateHeadPush();
 
             foreach (var l in Levers.Values)
             {
@@ -389,7 +394,7 @@ namespace BendyVR.VR
                     continue;
                 }
                 if (l.Done || l.Value <= 0f || Held[0] == l || Held[1] == l || !Alive(l)) continue;
-                if ((Pushing[0] != null && Pushing[0].Lever == l) || (Pushing[1] != null && Pushing[1].Lever == l)) continue;
+                if ((Pushing[0] != null && Pushing[0].Lever == l) || (Pushing[1] != null && Pushing[1].Lever == l) || (Pushing[2] != null && Pushing[2].Lever == l)) continue;
                 l.Value = Mathf.MoveTowards(l.Value, 0f, 2.5f * dt); // springs back when let go early
                 Apply(l);
             }
@@ -467,6 +472,67 @@ namespace BendyVR.VR
             Apply(lever);
             if (Mathf.FloorToInt(before * 8f) != Mathf.FloorToInt(lever.Value * 8f)) VRInput.Haptic(hand, 0.01f, 0.3f);
             if (lever.Value >= CompleteAt) { Pushing[h] = null; Complete(hand, lever); }
+        }
+
+        // The head is a ball a little behind the eyes; it pushes a lever along as a bare hand does.
+        private const float HeadRadiusMetres = 0.11f;
+        private const float HeadBackMetres = 0.06f;
+
+        internal static Vector4 HeadBall()
+        {
+            var head = VRRig.Head;
+            float ws = VRRig.WorldScale;
+            var p = head.position - head.forward * (HeadBackMetres * ws);
+            return new Vector4(p.x, p.y, p.z, HeadRadiusMetres * ws);
+        }
+
+        /// <summary>Leaning the head into a lever moves it, as pressing on it with a hand does: only ever further along.</summary>
+        private static void UpdateHeadPush()
+        {
+            if (VRRig.Head == null || VRUI.LaserActive) { Pushing[2] = null; return; }
+            float ws = VRRig.WorldScale;
+            var ball = HeadBall();
+            var point = (Vector3)ball;
+            float radius = ball.w;
+            var push = Pushing[2];
+            if (push == null)
+            {
+                foreach (var l in Levers.Values)
+                {
+                    try
+                    {
+                        if (!Usable(l) || l.Latched || Held[0] == l || Held[1] == l) continue;
+                        if (l.Handle.bounds.SqrDistance(point) > radius * radius) continue;
+                        Pushing[2] = new Push
+                        {
+                            Lever = l, Point = 0,
+                            Offset = l.Rotary ? 0f : l.Value - AlongTrack(l, point),
+                            LastVector = l.Rotary ? Vector3.ProjectOnPlane(point - l.T.position, RotaryAxis(l)) : Vector3.zero,
+                        };
+                        return;
+                    }
+                    catch { /* destroyed */ }
+                }
+                return;
+            }
+
+            var lever = push.Lever;
+            if (!Usable(lever) || lever.Latched) { Pushing[2] = null; return; }
+            float slack = radius + 0.05f * ws;
+            if (lever.Handle.bounds.SqrDistance(point) > slack * slack) { Pushing[2] = null; return; }
+            float before = lever.Value;
+            if (lever.Rotary)
+            {
+                var axis = RotaryAxis(lever);
+                var v = Vector3.ProjectOnPlane(point - lever.T.position, axis);
+                float delta = Vector3.SignedAngle(push.LastVector, v, axis) / lever.MaxDegrees;
+                push.LastVector = v;
+                if (delta > 0f) lever.Value = Mathf.Clamp01(lever.Value + delta);
+            }
+            else lever.Value = Mathf.Max(lever.Value, Mathf.Clamp01(AlongTrack(lever, point) + push.Offset));
+            if (lever.Value == before) return;
+            Apply(lever);
+            if (lever.Value >= CompleteAt) { Pushing[2] = null; Complete(VRRig.Dominant, lever); }
         }
 
         private static Lever Nearest(Hand hand)

@@ -15,7 +15,8 @@ namespace BendyVR.VR
     {
         private const float PocketScale = 0.3f;        // the copy in the pocket, against the tool's full size
         private const float PocketReachMetres = 0.12f; // how close a hand must come to the pocket to take it
-        private const float CatchMetres = 0.16f;
+        private const float CatchMetres = 0.35f;     // thrown: caught this far from the palm
+        private const float HandOverMetres = 0.16f;  // held: the other hand takes it this close
         private const float ReturnSpeedMetres = 6f;    // as the axe
         private const float FlightSeconds = 0.8f;
         private const float ThrowBoost = 1.1f;
@@ -319,7 +320,7 @@ namespace BendyVR.VR
             {
                 var other = _hand == (int)Hand.Left ? Hand.Right : Hand.Left;
                 var o = VRInput.Get(other);
-                float near = (CatchMetres + RadiusMetres) * ws;
+                float near = (HandOverMetres + RadiusMetres) * ws;
                 if (!o.PoseValid || !o.GripDown || !Free(other) || (VRHandPhysics.Palm(other) - _pos).sqrMagnitude > near * near) return false;
                 Take(other);
                 return true;
@@ -331,7 +332,7 @@ namespace BendyVR.VR
             {
                 var hand = (Hand)h;
                 var s = VRInput.Get(hand);
-                if (!s.PoseValid || !s.GripDown || !Free(hand)) continue; // pressed as it reaches the hand, not a hand closed beforehand
+                if (!s.PoseValid || !s.GripFresh() || !Free(hand)) continue; // squeezed as it comes, or just before
                 if ((VRHandPhysics.Palm(hand) - _pos).sqrMagnitude > reach * reach) continue;
                 Take(hand);
                 VRInput.Haptic(hand, 0.06f, 0.9f);

@@ -210,12 +210,13 @@ namespace BendyVR.Patches
             // Before the item dock: carrying task items makes the dropbox one of its slots too, and that refused the
             // weapon put in or the hand's tap.
             if (VRChapter3Tasks.IsStation(__instance)) return VRChapter3Tasks.AllowInteract || VRItemDock.AllowInteract;
-            if (VRChapter3.IsBorisBowl(__instance)) return VRChapter3.AllowInteract;
+            if (VRChapter3.IsBorisBowl(__instance) || VRChapter3.IsSoupPot(__instance)) return VRChapter3.AllowInteract;
+            if (VRInkMaker.IsDial(__instance)) return false; // turned by hand
             if (VRSlides.IsSlide(__instance)) return VRSlides.AllowInteract;
             if (VRLaterChapters.IsGripOperated(__instance)) return VRLaterChapters.AllowInteract;
             if (VRLaterChapters.IsBlocked(__instance)) return VRCarnival.AllowStart;
             if (VRItemDock.IsSlot(__instance)) return VRItemDock.AllowInteract || VRItemDock.TriggerWorks(__instance);
-            if (VRLevers.IsLever(__instance)) return VRLevers.AllowInteract;
+            if (VRLevers.IsLever(__instance)) return VRLevers.AllowInteract || VRLevers.TriggerWorks(__instance);
             if (VRPhysicalButtons.IsButtonTarget(__instance)) return VRPhysicalButtons.AllowInteract;
             if (VRDoors.IsDoorPart(__instance)) return VRDoors.AllowInteract;
             if (VRTouchables.IsTouchable(__instance)) return VRTouchables.AllowInteract;

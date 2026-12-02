@@ -35,9 +35,9 @@ namespace BendyVR.Patches
         public static bool IsPhysical(Interactable i)
         {
             if (i == null) return false;
-            return VRRegularInteractables.IsRegular(i) || VRHingedLids.IsLid(i) || (VRItemDock.IsSlot(i) && !VRItemDock.TriggerWorks(i)) || VRLevers.IsLever(i)
+            return VRRegularInteractables.IsRegular(i) || VRHingedLids.IsLid(i) || (VRItemDock.IsSlot(i) && !VRItemDock.TriggerWorks(i)) || (VRLevers.IsLever(i) && !VRLevers.TriggerWorks(i))
                    || VRPhysicalButtons.IsButtonTarget(i) || VRDoors.IsDoorPart(i) || VRTouchables.IsTouchable(i) || VRWeapon.IsPickup(i) || VRFlashlight.IsPickup(i)
-                   || VRChapter3Tasks.IsStation(i) || VRChapter3.IsBorisBowl(i) || VRSlides.IsSlide(i) || VRLaterChapters.IsGripOperated(i) || VRLaterChapters.IsBlocked(i)
+                   || VRChapter3Tasks.IsStation(i) || VRChapter3.IsBorisBowl(i) || VRChapter3.IsSoupPot(i) || VRInkMaker.IsDial(i) || VRSlides.IsSlide(i) || VRLaterChapters.IsGripOperated(i) || VRLaterChapters.IsBlocked(i)
                    || (VRConfig.PhysicalValves.Value && VRValves.IsValve(i));
         }
 
@@ -65,7 +65,7 @@ namespace BendyVR.Patches
         {
             if (!VRInput.Get(hand).PoseValid) return false;
             VRHands.GetPointer(hand, out var p, out var r);
-            const int ignore = (1 << 5) | (1 << 8) | (1 << VRRegularInteractables.Layer);
+            const int ignore = (1 << 5) | (1 << 8) | (1 << VRRegularInteractables.Layer) | (1 << VRRegularInteractables.DoorLayer);
             if (!Physics.Raycast(p, r * Vector3.forward, out var hit, VRRegularInteractables.LookDistance, ~ignore, QueryTriggerInteraction.Collide)) return false;
             if (hit.collider == null) return false;
             var target = hit.collider.GetComponentInParent<Interactable>();
@@ -522,6 +522,16 @@ namespace BendyVR.Patches
     [HarmonyPatch(typeof(CH3WeaponStation), nameof(CH3WeaponStation.Init))]
     internal static class WeaponStationPatch { private static void Postfix(CH3WeaponStation __instance) => VRWeapon.AddStation(__instance); }
 
+    /// <summary>The station's door: what it holds can only be taken once the door is all the way open.</summary>
+    [HarmonyPatch(typeof(CH3WeaponStation), nameof(CH3WeaponStation.Open))]
+    internal static class WeaponStationOpenPatch { private static void Prefix(CH3WeaponStation __instance) => VRWeapon.StationOpening(__instance); }
+
+    [HarmonyPatch(typeof(CH3WeaponStation), nameof(CH3WeaponStation.SendOnOpen))]
+    internal static class WeaponStationOpenedPatch { private static void Prefix(CH3WeaponStation __instance) => VRWeapon.StationOpened(__instance); }
+
+    [HarmonyPatch(typeof(CH3WeaponStation), nameof(CH3WeaponStation.Close))]
+    internal static class WeaponStationClosePatch { private static void Prefix(CH3WeaponStation __instance) => VRWeapon.StationClosing(__instance); }
+
     // ---------------------------------------------------------------- chapter 4's carnival games, by hand
 
     [HarmonyPatch(typeof(WinnableMiniGameBaseController), nameof(WinnableMiniGameBaseController.HandleOnGameStart))]
@@ -663,7 +673,7 @@ namespace BendyVR.Patches
         private static void Postfix(InkMakerController __instance)
         {
             VRValves.AddCrank(__instance.m_Crank, 360f);
-            VRTouchables.Add(__instance.m_DialFrame, byShape: true); // a tap on the dial moves it on, as a press did
+            // The dial is turned by hand (VRInkMaker): neither a tap nor the trigger moves it.
             VRInkMaker.Add(__instance); // what it makes is set up as it comes out
         }
     }
@@ -747,6 +757,24 @@ namespace BendyVR.Patches
         private static void Postfix(DeathController.__c__DisplayClass12_0 __instance) => DeathFaceTunnelPatch.Face(__instance, 0.15f);
     }
 
+    /// <summary>Chapter 1's end: Bendy at the exit, the floor breaking and the fall into the ink. The view is never turned.</summary>
+    [HarmonyPatch(typeof(CH1BendyFinaleController), nameof(CH1BendyFinaleController.HandleExitEventTriggerOnEnter))]
+    internal static class Chapter1ExitNoTurnPatch { private static void Prefix() => VRRig.NoTurn(strict: true, seconds: 30f, untilLeft: false); }
+
+    [HarmonyPatch(typeof(CH1BendyFinaleController), nameof(CH1BendyFinaleController.HandleOnFallingEventTriggerOnEnter))]
+    internal static class Chapter1FallNoTurnPatch { private static void Prefix() => VRRig.NoTurn(strict: true, seconds: 30f, untilLeft: false); }
+
+    /// <summary>Chapter 2's end: the soup can rolling round the corner and Boris. The view is never turned.</summary>
+    [HarmonyPatch(typeof(CH2ClosingSequenceController), nameof(CH2ClosingSequenceController.HandleFinalTriggerOnEnter))]
+    internal static class Chapter2EndNoTurnPatch { private static void Prefix() => VRRig.NoTurn(strict: true, seconds: 60f, untilLeft: false); }
+
+    /// <summary>Chapter 5: the plank that breaks under you and the fall after it. The view is never turned.</summary>
+    [HarmonyPatch(typeof(CH5LostHarbour), nameof(CH5LostHarbour.HandlePlankBreakTriggerOnEnter))]
+    internal static class PlankBreakNoTurnPatch { private static void Prefix() => VRRig.NoTurn(strict: true, seconds: 30f, untilLeft: false); }
+
+    [HarmonyPatch(typeof(CH5LostHarbour), nameof(CH5LostHarbour.HandleFallTriggerOnEnter))]
+    internal static class PlankFallNoTurnPatch { private static void Prefix() => VRRig.NoTurn(strict: true, seconds: 30f, untilLeft: false); }
+
     /// <summary>Chapter 5's ending: the cutscene showing the end reel, Bendy's reveal at the final fight and the real world.</summary>
     [HarmonyPatch(typeof(CH5ThroneRoom), nameof(CH5ThroneRoom.HandleAudioLogOnInteracted))]
     internal static class EndReelNoTurnPatch { private static void Prefix() => VRRig.NoTurn(strict: true); }
@@ -829,6 +857,42 @@ namespace BendyVR.Patches
     /// <summary>The credits have reached their end (an unlock card may follow; a trigger press then goes on).</summary>
     [HarmonyPatch(typeof(CreditsScreenController), nameof(CreditsScreenController.ActualComplete))]
     internal static class CreditsCompletePatch { private static void Prefix() => VRCredits.OnCompleted(); }
+
+    /// <summary>
+    /// A broken plank's pieces (loose bodies the game flings and leaves lying about) can be picked up like any other
+    /// loose prop. The game hands them out from SilentDestroy, which every break goes through.
+    /// </summary>
+    [HarmonyPatch(typeof(Breakable), nameof(Breakable.SilentDestroy))]
+    internal static class BrokenPiecesPatch
+    {
+        private static void Prefix(Breakable __instance, out System.Collections.Generic.List<Transform> __state)
+        {
+            __state = new System.Collections.Generic.List<Transform>();
+            try
+            {
+                var pieces = __instance.m_Pieces;
+                if (pieces == null) return;
+                for (int i = 0; i < pieces.Count; i++)
+                    if (pieces[i] != null) __state.Add(((Component)pieces[i]).transform);
+            }
+            catch { /* none */ }
+        }
+
+        private static void Postfix(System.Collections.Generic.List<Transform> __state)
+        {
+            if (__state == null || __state.Count == 0) return;
+            ModRunner.Start(Register(__state));
+        }
+
+        // After they have flown: the game's push is not undone by taking them on.
+        private static System.Collections.IEnumerator Register(System.Collections.Generic.List<Transform> pieces)
+        {
+            float until = Time.time + 1.5f;
+            while (Time.time < until) yield return null;
+            foreach (var t in pieces)
+                try { if (t != null && t.gameObject.activeInHierarchy) VRRegularInteractables.RegisterObject(t, quiet: true); } catch { }
+        }
+    }
 
     /// <summary>The closing credits: on their own curved screen in the headset.</summary>
     [HarmonyPatch(typeof(CreditsScreenController), nameof(CreditsScreenController.InitController))]

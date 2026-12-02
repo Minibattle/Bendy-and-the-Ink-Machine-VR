@@ -30,7 +30,14 @@ namespace BendyVR.VR
     internal static class VRRegularInteractables
     {
         /// <summary>Unused by the game. The interaction ray ignores it and so does the player's capsule.</summary>
+        // Things you can pick up, and open doors, lids and the held seeing tool: the player walks through them. They
+        // hit each other and the world, never the game's invisible walls or its enemy-guidance boxes. Enemies walk
+        // through them (an enemy is never stopped by something thrown), but they still hit enemies: each enemy has an
+        // invisible body only these collide with (VREnemyBodies).
         public const int Layer = 14;
+        public const int DoorLayer = Layer;
+        public const int EnemyMask = (1 << 21) | (1 << 26); // the game's "Ai" and "Bendy" layers
+        private const int InvisibleWallLayer = 18, AiGuideLayer = 19;
         private const int PlayerLayer = 8;
 
         private const float ReachMetres = 0.12f;
@@ -91,7 +98,7 @@ namespace BendyVR.VR
 
         /// <summary>Would the prop fit at this pose without sinking into anything solid?</summary>
         private static bool FitsAt(Item it, Vector3 pivot, Quaternion rot) =>
-            Blocker(it, pivot, rot, VRHandPhysics.WorldMask | (1 << Layer)) == null;
+            Blocker(it, pivot, rot, VRHandPhysics.WorldMask | (1 << DoorLayer) | EnemyMask) == null;
 
         /// <summary>What the prop would sink into if it were put here, on these layers.</summary>
         private static Collider Blocker(Item it, Vector3 pivot, Quaternion rot, int mask)
@@ -194,8 +201,12 @@ namespace BendyVR.VR
             {
                 if (Items.TryGetValue(i.Pointer, out var existing))
                 {
-                    if (onCollected != null) existing.OnCollected = onCollected;
-                    return;
+                    if (Alive(existing) && existing.T != null && existing.T.Pointer == ((Component)i).transform.Pointer)
+                    {
+                        if (onCollected != null) existing.OnCollected = onCollected;
+                        return;
+                    }
+                    Items.Remove(i.Pointer); // a new thing made where a destroyed one was: it is taken on afresh
                 }
                 EnsureLayer();
                 var t = ((Component)i).transform;
@@ -342,6 +353,7 @@ namespace BendyVR.VR
                 if (i == null || Items.ContainsKey(i.Pointer)) return;
                 Register(i, RegularKind.Physical);
                 if (Items.TryGetValue(i.Pointer, out var item)) MakePhysical(item);
+
             }
             catch (Exception e) { ModLog.Warning($"[VR] Pool ball: {e.Message}"); }
         }
@@ -400,7 +412,12 @@ namespace BendyVR.VR
         {
             try
             {
-                if (t == null || Items.ContainsKey(t.Pointer)) return;
+                if (t == null) return;
+                if (Items.TryGetValue(t.Pointer, out var known))
+                {
+                    if (Alive(known)) return;
+                    Items.Remove(t.Pointer); // a new thing made where a destroyed one was: taken on afresh
+                }
                 EnsureLayer();
                 var col = t.GetComponentInChildren<Collider>(true);
                 var meshCol = col != null ? col.TryCast<MeshCollider>() : null;
@@ -550,7 +567,7 @@ namespace BendyVR.VR
             float distance = delta.magnitude;
             float radius = Mathf.Max(0.02f, it.Radius * 0.6f);
             bool sphere = Physics.SphereCast(Centre(it), radius, delta / distance, out var sh, distance + radius * 0.25f,
-                VRHandPhysics.WorldMask | (1 << Layer), QueryTriggerInteraction.Ignore);
+                VRHandPhysics.WorldMask | (1 << DoorLayer) | EnemyMask, QueryTriggerInteraction.Ignore);
             bool clear = PathIsClear(it, delta, out var hit);
             return $"sphere blocked={sphere}{(sphere ? " by " + sh.collider.name : "")}, own shape blocked={!clear}{(!clear && hit.collider != null ? " by " + hit.collider.name : "")}";
         }
@@ -653,7 +670,7 @@ namespace BendyVR.VR
             var cpos = target + rot * (inv * (it.Collider.transform.position - it.T.position));
             var crot = rot * (inv * it.Collider.transform.rotation);
             float rr = b0.extents.magnitude;
-            int n = Physics.OverlapBoxNonAlloc(target + rot * (inv * (b0.center - it.T.position)), new Vector3(rr, rr, rr), Overlaps, Quaternion.identity, VRHandPhysics.WorldMask | (1 << Layer), QueryTriggerInteraction.Ignore);
+            int n = Physics.OverlapBoxNonAlloc(target + rot * (inv * (b0.center - it.T.position)), new Vector3(rr, rr, rr), Overlaps, Quaternion.identity, VRHandPhysics.WorldMask | (1 << DoorLayer) | EnemyMask, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n; i++)
             {
                 var o = Overlaps[i];
@@ -974,14 +991,75 @@ namespace BendyVR.VR
         }
 
         /// <summary>Switches a collider's layer so the player, the hands and the view all pass through it.</summary>
-        public static int PassThroughLayer { get { EnsureLayer(); return Layer; } }
+        public static int PassThroughLayer { get { EnsureLayer(); return DoorLayer; } }
+
+        /// <summary>
+        /// For tests: whether a moving body on layer a would hit something on layer b, found by trying it (a body swept at
+        /// a sphere far below the level). Reading the collision table back did not give the truth in this game.
+        /// </summary>
+        internal static bool Collides(int a, int b)
+        {
+            EnsureLayer();
+            var at = new Vector3(5000f, -9000f, 5000f);
+            var mover = new GameObject("BendyVR_ProbeA") { layer = a };
+            var target = new GameObject("BendyVR_ProbeB") { layer = b };
+            try
+            {
+                mover.transform.position = at;
+                target.transform.position = at + Vector3.forward * 3f;
+                mover.AddComponent<SphereCollider>().radius = 0.5f;
+                target.AddComponent<SphereCollider>().radius = 0.5f;
+                var body = mover.AddComponent<Rigidbody>();
+                body.isKinematic = true;
+                Physics.SyncTransforms();
+                return body.SweepTest(Vector3.forward, out var hit, 5f, QueryTriggerInteraction.Ignore) && hit.collider != null && hit.collider.gameObject == target;
+            }
+            finally { UnityEngine.Object.DestroyImmediate(mover); UnityEngine.Object.DestroyImmediate(target); Physics.SyncTransforms(); }
+        }
+
+        /// <summary>For tests: what things you can pick up hit, by layer.</summary>
+        internal static string DebugApart()
+        {
+            EnsureLayer();
+            string Hits(int l) => Collides(Layer, l) ? "yes" : "no";
+            int onLayer = 0;
+            foreach (var kv in Items) try { if (kv.Value.T != null && kv.Value.T.gameObject.layer == Layer) onLayer++; } catch { }
+            return $"{Items.Count} registered, {onLayer} on layer {Layer}; hit the world={Hits(0)}, each other={Hits(Layer)}, player={Hits(PlayerLayer)}, invisible walls={Hits(InvisibleWallLayer)}, enemy guides={Hits(AiGuideLayer)}, enemies' own bodies={Hits(21)}/{Hits(26)}, enemies' stand-in bodies={Hits(VREnemyBodies.BodyLayer)}";
+        }
+
+        internal static void EnsureLayerReady() => EnsureLayer();
+
+        /// <summary>For tests: the things you can pick up within this distance of a point, with their size.</summary>
+        internal static string DebugNear(Vector3 at, float distance)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var kv in Items)
+            {
+                try
+                {
+                    var it = kv.Value;
+                    if (it.T == null) continue;
+                    var c = it.Collider != null ? it.Collider.bounds.center : it.T.position;
+                    if ((c - at).magnitude > distance) continue;
+                    var size = it.Collider != null ? it.Collider.bounds.size / VRRig.WorldScale : Vector3.zero;
+                    sb.Append($" [{it.T.name} ({it.Kind}) under {(it.T.parent != null ? it.T.parent.name : "-")}, {(c - at).magnitude / VRRig.WorldScale:F2} m away, size {size.x:F2}x{size.y:F2}x{size.z:F2} m]");
+                }
+                catch { }
+            }
+            return sb.Length == 0 ? " nothing" : sb.ToString();
+        }
 
         private static void EnsureLayer()
         {
             if (_layerReady) return;
             _layerReady = true;
             Physics.IgnoreLayerCollision(Layer, PlayerLayer, true);
-            Physics.IgnoreLayerCollision(Layer, Layer, false); // they collide with each other
+            Physics.IgnoreLayerCollision(Layer, Layer, false);           // they hit each other
+            Physics.IgnoreLayerCollision(Layer, InvisibleWallLayer, true);
+            Physics.IgnoreLayerCollision(Layer, AiGuideLayer, true);
+            Physics.IgnoreLayerCollision(Layer, 21, true);               // enemies walk through them...
+            Physics.IgnoreLayerCollision(Layer, 26, true);
+            VREnemyBodies.SetUpLayer(Layer);                             // ...but they hit the enemies' stand-in bodies
         }
 
         /// <summary>Keeps the player's interaction ray off these objects, and learns how far that ray reaches.</summary>
@@ -992,7 +1070,7 @@ namespace BendyVR.VR
                 var c = player.m_Interaction;
                 if (c == null) return;
                 var mask = c.m_IgnoreLayers;
-                mask.value |= 1 << Layer;
+                mask.value |= (1 << Layer) | (1 << DoorLayer);
                 c.m_IgnoreLayers = mask;
                 if (c.m_LookDistance > 0.1f) _lookDistance = c.m_LookDistance;
                 _rayThickness = Mathf.Max(0.02f, c.m_SphereCastThickness);
@@ -1156,7 +1234,9 @@ namespace BendyVR.VR
         {
             foreach (var it in Items.Values)
             {
-                if (it.Collider == null || it.Collider.Pointer != collider.Pointer || !Alive(it) || IsHeld(it) || it.Collecting || it.Kind == RegularKind.Taken) continue;
+                // Story items (the gear in a chapter 3 gear box) stay where they are until a hand takes them: a swung
+                // wrench knocked the gear out of its box.
+                if (it.Collider == null || it.Collider.Pointer != collider.Pointer || !Alive(it) || IsHeld(it) || it.Collecting || it.Kind == RegularKind.Taken || it.Kind == RegularKind.Collectible) continue;
                 if (it.StillUntilGrabbed) continue;
                 MakePhysical(it);
                 FreeStackBelow(it);
@@ -1194,7 +1274,7 @@ namespace BendyVR.VR
                     {
                         // About to hit something.
                         if (!mover.Body.SweepTest(v / speed, out var hit, speed * step + 0.03f * ws, QueryTriggerInteraction.Ignore)) continue;
-                        if (hit.collider != null && hit.collider.gameObject.layer != Layer) { VRHingedLids.Strike(hit.collider, hit.point, v); continue; } // a hiding spot's door swings
+                        if (hit.collider != null && hit.collider.gameObject.layer != DoorLayer) { VRHingedLids.Strike(hit.collider, hit.point, v); continue; } // a hiding spot's door swings
                         if (hit.collider == null) continue;
                         Struck.Add(new KeyValuePair<Collider, Vector3>(hit.collider, v * 0.6f));
                     }
@@ -1203,7 +1283,7 @@ namespace BendyVR.VR
                         // Already hit it within the last physics step, before it could be seen coming: whatever
                         // sleeping prop it is now touching takes the blow.
                         var at = mover.Collider.bounds.center;
-                        var near = Physics.OverlapSphere(at, mover.Radius + 0.05f * ws, 1 << Layer, QueryTriggerInteraction.Ignore);
+                        var near = Physics.OverlapSphere(at, mover.Radius + 0.05f * ws, 1 << DoorLayer, QueryTriggerInteraction.Ignore); // pool balls
                         Collider nearest = null; float best = float.MaxValue;
                         foreach (var c in near)
                         {
@@ -1777,7 +1857,7 @@ namespace BendyVR.VR
                     it.Body.velocity = Vector3.zero;
                     it.Body.angularVelocity = Vector3.zero;
                 }
-                else if (PathIsClear(it, delta, out var blocked) && (touching = Blocker(it, target, rot, 1 << Layer)) == null)
+                else if (PathIsClear(it, delta, out var blocked) && (touching = Blocker(it, target, rot, 1 << DoorLayer)) == null)
                 {
                     // The sweep never reports a prop it already touches, so the spot itself is checked too: without it
                     // a held prop pressed against another slid straight through it.
@@ -1790,7 +1870,7 @@ namespace BendyVR.VR
                     float step = Mathf.Max(Time.fixedDeltaTime, 1e-3f);
                     // Another prop in the way joins the physics, so what you hold pushes it instead of stopping dead.
                     var against = blocked.collider != null ? blocked.collider : touching;
-                    if (against != null && against.gameObject.layer == Layer)
+                    if (against != null && against.gameObject.layer == DoorLayer)
                         Knock(against, Vector3.ClampMagnitude(delta / step, 4f * ws) * 0.5f);
                     it.Body.velocity = Vector3.ClampMagnitude(delta / step, 25f * ws);
                     (rot * Quaternion.Inverse(it.T.rotation)).ToAngleAxis(out float deg, out Vector3 axis);
@@ -1820,7 +1900,7 @@ namespace BendyVR.VR
             if (it.Body != null && it.Collider != null && it.Collider.enabled)
                 return !it.Body.SweepTest(delta / distance, out hit, distance + 0.01f * VRRig.WorldScale, QueryTriggerInteraction.Ignore);
             return !Physics.SphereCast(Centre(it), radius, delta / distance, out hit, distance + radius * 0.25f,
-                VRHandPhysics.WorldMask | (1 << Layer), QueryTriggerInteraction.Ignore);
+                VRHandPhysics.WorldMask | (1 << DoorLayer) | EnemyMask, QueryTriggerInteraction.Ignore);
         }
 
         private static void Release(Hand hand, Grip g)

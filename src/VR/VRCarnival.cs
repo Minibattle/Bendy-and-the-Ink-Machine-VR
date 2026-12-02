@@ -487,6 +487,29 @@ namespace BendyVR.VR
             catch { /* gone */ }
         }
 
+        private static float _nextCounterCheck;
+
+        /// <summary>
+        /// While the item is out of the counter (in the hand, or on its way back), its copy there stays hidden, even if
+        /// something shows it again mid-game (the gun was seen back on the counter during a round). Its pieces are looked
+        /// for afresh twice a second, in case the game showed a different copy.
+        /// </summary>
+        private static void KeepCounterHidden()
+        {
+            if (HiddenOnCounter.Count == 0) return;
+            foreach (var r in HiddenOnCounter) try { if (r != null && r.enabled) r.enabled = false; } catch { }
+            if (_game == null || Time.unscaledTime < _nextCounterCheck) return;
+            _nextCounterCheck = Time.unscaledTime + 0.5f;
+            try
+            {
+                var start = _game.m_InteractGameStart;
+                if (start == null) return;
+                foreach (var r in CounterCopy(_game, start, _game.m_PickupStartingPosition))
+                    if (r.enabled) { r.enabled = false; if (!HiddenOnCounter.Contains(r)) HiddenOnCounter.Add(r); }
+            }
+            catch { /* gone */ }
+        }
+
         private static void ShowCounterItem()
         {
             foreach (var r in HiddenOnCounter) try { if (r != null) r.enabled = true; } catch { }
@@ -528,6 +551,7 @@ namespace BendyVR.VR
             KeepSettled();
             SilenceWhenAway();
             KeepHushed();
+            KeepCounterHidden();
             if (_game == null) return;
             Transform held;
             bool playing;

@@ -22,7 +22,7 @@ TEXTURE_SIZE = 1024
 GRADIENT_LIGHT = (150, 130, 88)   # fingertips
 GRADIENT_DARK = (104, 86, 54)     # wrist
 GRADIENT_ALPHA_RANGE = (90, 255)   # the texture stores its smooth gradient in the alpha channel
-EDGE_PADDING = 16                  # pixels of colour bled past each UV island, so seams never show black
+EDGE_ERODE = 2                     # anti-aliased pixels dropped from each UV island edge (they read darker)
 
 
 # ---------------------------------------------------------------- binary FBX
@@ -338,6 +338,42 @@ def decode_png(d):
     return w, h, bpp, rows
 
 
+def pull_push(shade, size):
+    """Fills every pixel marked -1 with a smooth blend of the real pixels around it."""
+    levels = [(shade, size)]
+    cur, n = shade, size
+    while n > 1:                                     # pull: average the real pixels of each 2x2 block
+        m = n // 2
+        nxt = [-1.0] * (m * m)
+        for y in range(m):
+            for x in range(m):
+                t = c = 0.0
+                for dy in (0, 1):
+                    row = (2 * y + dy) * n
+                    for dx in (0, 1):
+                        v = cur[row + 2 * x + dx]
+                        if v >= 0: t += v; c += 1
+                if c: nxt[y * m + x] = t / c
+        levels.append((nxt, m))
+        cur, n = nxt, m
+    for k in range(len(levels) - 2, -1, -1):         # push: gaps take the coarser grid's value, sampled bilinearly
+        fine, n = levels[k]
+        coarse, m = levels[k + 1]
+        fine = fine[:]
+        for y in range(n):
+            cy = min(max((y + 0.5) / 2 - 0.5, 0.0), m - 1.0)
+            y0 = int(cy); y1 = min(y0 + 1, m - 1); fy = cy - y0
+            for x in range(n):
+                i = y * n + x
+                if fine[i] >= 0: continue
+                cx = min(max((x + 0.5) / 2 - 0.5, 0.0), m - 1.0)
+                x0 = int(cx); x1 = min(x0 + 1, m - 1); fx = cx - x0
+                a = coarse[y0 * m + x0]; b = coarse[y0 * m + x1]; c = coarse[y1 * m + x0]; e = coarse[y1 * m + x1]
+                fine[i] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + e * fx) * fy
+        levels[k] = (fine, n)
+    return levels[0][0]
+
+
 def bake_texture(d, size):
     w, h, bpp, rows = decode_png(d)
     if bpp != 4:
@@ -357,16 +393,26 @@ def bake_texture(d, size):
                 shade[y * size + x] = max(0.0, min(1.0, (sum(values) / len(values) - low) / (high - low)))
                 frontier.append(y * size + x)
 
-    # Bleed the shade outwards so texture filtering at UV seams never picks up empty space.
-    for _ in range(EDGE_PADDING):
-        grown = []
-        for i in frontier:
-            y, x = divmod(i, size)
-            for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
-                if 0 <= ny < size and 0 <= nx < size and shade[ny * size + nx] < 0:
-                    shade[ny * size + nx] = shade[i]
-                    grown.append(ny * size + nx)
-        frontier = grown
+    # The islands' outermost pixels are only partly covered (anti-aliased), so their alpha reads as a darker shade: a
+    # dark rim along every UV seam, seen as lines on the hands. They are dropped and refilled from inside the island.
+    for _ in range(EDGE_ERODE):
+        rim = [i for i in range(size * size) if shade[i] >= 0 and any(
+            not (0 <= ny < size and 0 <= nx < size) or shade[ny * size + nx] < 0
+            for ny, nx in ((i // size - 1, i % size), (i // size + 1, i % size), (i // size, i % size - 1), (i // size, i % size + 1)))]
+        for i in rim: shade[i] = -1.0
+
+    # The "empty" space between the islands is not all unused: about a tenth of the hand's triangles sample it. It is
+    # filled smoothly from the islands around it (pull-push: averages over ever coarser grids, then each gap takes the
+    # blended value of the grid above), never copied outward in straight runs, which drew streaks on the hands.
+    shade = pull_push(shade, size)
+
+    # Specks: a pixel much darker than the ones around it (a partly covered pixel by a small hole) takes their median.
+    fixed = shade[:]
+    for y in range(1, size - 1):
+        for x in range(1, size - 1):
+            around = sorted(shade[(y + dy) * size + x + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+            if shade[y * size + x] < around[4] - 0.08: fixed[y * size + x] = around[4]
+    shade = fixed
 
     out = bytearray(size * size * 3)
     o = 0

@@ -23,6 +23,11 @@ namespace BendyVR.VR
         public readonly float[] Curl = new float[5]; // thumb, index, middle, ring, pinky (0 = open)
 
         public bool Trigger, TriggerDown, TriggerUp;
+        public float GripDownAt = -10f; // when the grip was last squeezed
+
+        /// <summary>The grip is squeezed now, or was squeezed a moment ago and is still held: catching something
+        /// flying at you does not need the press timed to the very frame it arrives.</summary>
+        public bool GripFresh(float seconds = 0.4f) => GripDown || (Grip && Time.unscaledTime - GripDownAt <= seconds);
         public float TriggerPull;           // 0 (let go) to 1 (pulled all the way)
         public float TriggerPeak;           // the deepest pull since this press began
         public float TriggerTrough;         // the lightest pull since it was last let go
@@ -268,6 +273,7 @@ namespace BendyVR.VR
             float squeeze = _gripPull != 0 ? Analog(_gripPull, src).x : 0f;
             bool g = (Digital(_grip, src) || squeeze >= (s.Grip ? GripRelease : GripPress)) && !GripBlocked;
             s.GripDown = g && !s.Grip; s.GripUp = !g && s.Grip; s.Grip = g;
+            if (s.GripDown) s.GripDownAt = Time.unscaledTime;
             bool p = Digital(_primary, src);
             s.PrimaryDown = p && !s.Primary; s.Primary = p;
             bool sc = Digital(_secondary, src);

@@ -158,15 +158,21 @@ namespace BendyVR.VR
             tex.Apply(true, true);
             UnityEngine.Object.DontDestroyOnLoad(tex);
 
-            // Flat colour: the gradient is the shading, so the hands keep their tone in dark rooms.
-            var shader = Shader.Find("UI/Default");
+            // Flat colour: the gradient is the shading, so the hands keep their tone in dark rooms. The mod's own shader
+            // (BendyVR/HandSkin, from an asset bundle built with Unity) draws only the hand's front surface: with the game's
+            // UI shader every part of the see-through hand showed through every other, which drew lines across it.
+            var shader = HandShader();
             if (shader == null)
             {
-                ModLog.Warning("[VR] Transparent shader not in this build; the hands will be solid.");
-                shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+                shader = Shader.Find("UI/Default");
+                if (shader == null)
+                {
+                    ModLog.Warning("[VR] Transparent shader not in this build; the hands will be solid.");
+                    shader = Shader.Find("Unlit/Texture") ?? Shader.Find("Standard");
+                }
             }
             var mat = new Material(shader) { name = "BendyVR_HandSkin", mainTexture = tex, color = new Color(SkinTint.r, SkinTint.g, SkinTint.b, HandOpacity) };
-            mat.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.LessEqual); // still hidden behind walls
+            SetDepthTest(mat); // still hidden behind walls
             mat.renderQueue = 3000;
             UnityEngine.Object.DontDestroyOnLoad(mat);
             _skin = mat;
@@ -174,6 +180,39 @@ namespace BendyVR.VR
         }
 
         private const float HandOpacity = 0.8f;
+
+        private static Shader _handShader;
+        private static bool _handShaderTried;
+
+        /// <summary>The hands' own shader, from the asset bundle embedded in the mod (tools/handshader). Null if it fails.</summary>
+        private static Shader HandShader()
+        {
+            if (_handShaderTried) return _handShader;
+            _handShaderTried = true;
+            try
+            {
+                using var s = Resource("handshader.bin");
+                var bytes = new byte[s.Length];
+                ReadAll(s, bytes);
+                var bundle = AssetBundle.LoadFromMemory(new Il2CppStructArray<byte>(bytes));
+                if (bundle == null) { ModLog.Warning("[VR] Hand shader bundle did not load."); return null; }
+                var asset = bundle.LoadAsset("Assets/Shaders/BendyVRHandSkin.shader", Il2CppType.Of<Shader>());
+                _handShader = asset != null ? asset.Cast<Shader>() : null;
+                if (_handShader == null || !_handShader.isSupported) { ModLog.Warning("[VR] Hand shader not usable here."); _handShader = null; return null; }
+                UnityEngine.Object.DontDestroyOnLoad(_handShader);
+                ModLog.Msg("[VR] Hands drawn with their own shader (front surface only).");
+            }
+            catch (Exception e) { ModLog.Warning($"[VR] Hand shader: {e.Message}"); _handShader = null; }
+            return _handShader;
+        }
+
+        /// <summary>Hidden behind walls: both the mod's shader and the game's UI one take their depth test as a property.</summary>
+        private static void SetDepthTest(Material m)
+        {
+            int lessEqual = (int)UnityEngine.Rendering.CompareFunction.LessEqual;
+            if (m.HasProperty("_ZTest")) m.SetFloat("_ZTest", lessEqual);
+            m.SetInt("unity_GUIZTestMode", lessEqual);
+        }
 
         // The lit parts of the levels are a deep amber (green 0.73 and blue 0.28 of red, measured off the game's own
         // frames), the hand texture a paler yellow (0.85 and 0.55). This brings the hands to the same tone, a little darker.
@@ -229,7 +268,7 @@ namespace BendyVR.VR
                 else
                 {
                     _skin.shader = _flatShader;
-                    _skin.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
+                    SetDepthTest(_skin);
                     _skin.renderQueue = 3000;
                     _skin.mainTexture = want == Look.White ? Texture2D.whiteTexture : _skinTexture;
                     _skin.color = want == Look.White ? new Color(1f, 1f, 1f, HandOpacity) : new Color(SkinTint.r, SkinTint.g, SkinTint.b, HandOpacity);
