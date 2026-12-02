@@ -1,0 +1,8 @@
+C:\Users\mincr\AppData\Local\Temp\claude\9276b7aa74a8a407\5076b023-a879-4cd2-b2dd-0bbc4bba0c2f\scratchpad\copybuild\BendyVR.deps.json
+C:\Users\mincr\AppData\Local\Temp\claude\9276b7aa74a8a407\5076b023-a879-4cd2-b2dd-0bbc4bba0c2f\scratchpad\copybuild\BendyVR.dll
+E:\Projects\Bendy VR\Bendy-and-the-Ink-Machine-VR\obj\Release\BendyVR.csproj.AssemblyReference.cache
+E:\Projects\Bendy VR\Bendy-and-the-Ink-Machine-VR\obj\Release\BendyVR.GeneratedMSBuildEditorConfig.editorconfig
+E:\Projects\Bendy VR\Bendy-and-the-Ink-Machine-VR\obj\Release\BendyVR.csproj.CoreCompileInputs.cache
+E:\Projects\Bendy VR\Bendy-and-the-Ink-Machine-VR\obj\Release\BendyVR.dll
+E:\Projects\Bendy VR\Bendy-and-the-Ink-Machine-VR\obj\Release\refint\BendyVR.dll
+E:\Projects\Bendy VR\Bendy-and-the-Ink-Machine-VR\obj\Release\ref\BendyVR.dll
