@@ -8,7 +8,7 @@ Install
      The first launch takes a minute or two longer while BepInEx prepares itself.
 
 Updates: the mod checks its GitHub releases when the game starts and installs a newer version by itself, used
-from the next launch (turn off "Auto-Update" in the VR settings to stop it). Or run Install.cmd from a newer
+from the next launch (turn off "Mod Auto-Updater" in the VR settings to stop it). Or run Install.cmd from a newer
 installer. Your VR settings are kept either way.
 Uninstall: double-click Uninstall.cmd. Your saves are not touched.
 

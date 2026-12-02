@@ -12,6 +12,6 @@ Install
      The first launch takes a minute or two longer while BepInEx prepares itself.
 
 Updates: the mod checks its GitHub releases when the game starts and installs a newer version by itself, used
-from the next launch (turn off "Auto-Update" in the VR settings to stop it).
+from the next launch (turn off "Mod Auto-Updater" in the VR settings to stop it).
 Uninstall: delete BepInEx, dotnet, winhttp.dll, doorstop_config.ini, .doorstop_version and this file from the game's
 folder (and the launch option on Linux). Your saves are not touched.

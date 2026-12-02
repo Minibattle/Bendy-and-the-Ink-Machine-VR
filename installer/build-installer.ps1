@@ -5,7 +5,7 @@
 #   Update-Files.zip                                 what the mod's auto-updater downloads from a GitHub release and
 #                                                    unpacks into the game folder: the mod's plugin folder only
 # Each installer holds BepInEx 6 (IL2CPP) as installed in the game folder, plus the mod as last built and deployed
-# there (BepInEx\plugins\BendyVR: BendyVR.dll, openvr_api.dll). Run after `dotnet build -c Release`.
+# there (BepInEx\plugins\BendyVR: BendyVR.dll, openvr_api.dll, bendyvr_xr.dll, openxr_loader.dll). Run after `dotnet build -c Release`.
 # Machine-specific folders (interop, cache, logs, settings) are left out.
 param([string]$GameDir = "E:\SteamLibrary\steamapps\common\Bendy and the Ink Machine")
 $ErrorActionPreference = "Stop"
@@ -23,7 +23,7 @@ Copy-Item -Recurse (Join-Path $GameDir "BepInEx\core"), (Join-Path $GameDir "Bep
 Copy-Item -Recurse (Join-Path $GameDir "BepInEx\plugins\BendyVR") (Join-Path $payload "BepInEx\plugins")
 Copy-Item (Join-Path $GameDir "BepInEx\config\BepInEx.cfg") (Join-Path $payload "BepInEx\config")
 
-$need = "BendyVR.dll", "openvr_api.dll"
+$need = "BendyVR.dll", "openvr_api.dll", "bendyvr_xr.dll", "openxr_loader.dll"
 foreach ($n in $need) { if (-not (Test-Path (Join-Path $payload "BepInEx\plugins\BendyVR\$n"))) { throw "$n is missing from the game's plugin folder: build the mod first." } }
 
 # A zip with forward slashes in its paths (Linux tools need them), optionally marking some files runnable.
