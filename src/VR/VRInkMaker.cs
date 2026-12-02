@@ -7,7 +7,7 @@ namespace BendyVR.VR
     /// <summary>
     /// What the ink machines make. Chapter 5's pipe machine makes pipes: each is grabbed into the inventory like a
     /// story item, floats in front of you by its socket and is pushed in by hand (or put in with the trigger, as
-    /// some sockets are high up). Chapter 4's ink machine: It makes a fresh copy of the thing each time, so each copy is set up as it
+    /// some sockets are high up). Chapter 4's ink machine makes a fresh copy of the thing each time, so each copy is set up as it
     /// comes out:
     /// <list type="bullet">
     /// <item>a cup or a bone is a loose prop to pick up and throw;</item>
@@ -43,7 +43,39 @@ namespace BendyVR.VR
         // setting n is the dial turned -90 degrees n times about its own z axis.)
 
         private const float DialGrabMetres = 0.14f;
-        private static InkMakerController _dialMaker;
+
+        /// <summary>Chapter 4's and chapter 5's machines have the same dial (setting n is -90 degrees n times).</summary>
+        private sealed class DialOf
+        {
+            public IntPtr Ptr;
+            public Func<Transform> Dial;
+            public Func<Interactable> Frame;
+            public Func<int> GetIndex;
+            public Action<int> SetIndex;
+            public Action Click;
+        }
+
+        private static DialOf Of(InkMakerController m) => new DialOf
+        {
+            Ptr = m.Pointer, Dial = () => m.m_Dial, Frame = () => m.m_DialFrame,
+            GetIndex = () => m.m_CurrentDialIndex, SetIndex = v => m.m_CurrentDialIndex = v,
+            Click = () => m.m_AudioSwitch?.Play("select")
+        };
+
+        private static DialOf Of(CH5InkMakerController m) => new DialOf
+        {
+            Ptr = m.Pointer, Dial = () => m.m_Dial, Frame = () => m.m_DialFrame,
+            GetIndex = () => m.m_CurrentDialIndex, SetIndex = v => m.m_CurrentDialIndex = v,
+            Click = () => m.m_AudioSwitch?.Play("select")
+        };
+
+        private static IEnumerable<DialOf> Dials()
+        {
+            foreach (var m in Makers) yield return Of(m);
+            foreach (var m in PipeMakers) yield return Of(m);
+        }
+
+        private static DialOf _dialMaker;
         private static int _dialHand = -1, _dialShown;
         private static Quaternion _dialZero;
         private static float _dialStart, _dialAngle;
@@ -54,10 +86,16 @@ namespace BendyVR.VR
             if (i == null) return false;
             foreach (var m in Makers)
                 try { if (m.m_DialFrame != null && m.m_DialFrame.Pointer == i.Pointer) return true; } catch { }
+            foreach (var m in PipeMakers)
+                try { if (m.m_DialFrame != null && m.m_DialFrame.Pointer == i.Pointer) return true; } catch { }
             return false;
         }
 
-        private static Vector3 DialAxis() => (_dialMaker.m_Dial.parent != null ? _dialMaker.m_Dial.parent.rotation : Quaternion.identity) * _dialZero * Vector3.forward;
+        private static Vector3 DialAxis()
+        {
+            var d = _dialMaker.Dial();
+            return (d.parent != null ? d.parent.rotation : Quaternion.identity) * _dialZero * Vector3.forward;
+        }
 
         private static Vector3 TwistRef(Hand hand, Vector3 axis)
         {
@@ -71,17 +109,18 @@ namespace BendyVR.VR
 
         private static void UpdateDial()
         {
-            if (Makers.Count == 0 || VRRig.Mode != RigMode.Game) return;
+            if ((Makers.Count == 0 && PipeMakers.Count == 0) || VRRig.Mode != RigMode.Game) return;
             if (_dialHand < 0) { TryTakeDial(); return; }
             var hand = (Hand)_dialHand;
             var s = VRInput.Get(hand);
             try
             {
-                if (_dialMaker == null || _dialMaker.m_Dial == null) { _dialHand = -1; VRHands.SetHidden(hand, false); return; }
+                var dial = _dialMaker?.Dial();
+                if (dial == null) { _dialHand = -1; VRHands.SetHidden(hand, false); return; }
                 if (!s.Grip || !s.PoseValid) { LetGoOfDial(hand); return; }
                 var axis = DialAxis();
                 _dialAngle = _dialStart + Vector3.SignedAngle(_dialRef, TwistRef(hand, axis), axis);
-                _dialMaker.m_Dial.localRotation = _dialZero * Quaternion.Euler(0f, 0f, _dialAngle);
+                dial.localRotation = _dialZero * Quaternion.Euler(0f, 0f, _dialAngle);
                 int at = Setting(_dialAngle);
                 if (at != _dialShown) { _dialShown = at; VRInput.Haptic(hand, 0.02f, 0.5f); } // a click at each setting
             }
@@ -98,23 +137,24 @@ namespace BendyVR.VR
                 if (!s.GripDown || !s.PoseValid || VRHands.HoldsAnything(hand) || VRWeapon.BlocksHand(hand)) continue;
                 var palm = VRHandPhysics.Palm(hand);
                 float reach = DialGrabMetres * VRRig.WorldScale;
-                foreach (var m in Makers)
+                foreach (var m in Dials())
                 {
                     try
                     {
-                        var frame = m.m_DialFrame;
-                        if (m.m_Dial == null || frame == null || !frame.Active || !((Component)frame).gameObject.activeInHierarchy) continue;
+                        var frame = m.Frame();
+                        var dial = m.Dial();
+                        if (dial == null || frame == null || !frame.Active || !((Component)frame).gameObject.activeInHierarchy) continue;
                         bool near = false;
-                        foreach (var r in m.m_Dial.GetComponentsInChildren<Renderer>())
+                        foreach (var r in dial.GetComponentsInChildren<Renderer>())
                             if (r.enabled && r.bounds.SqrDistance(palm) <= reach * reach) { near = true; break; }
                         if (!near)
                             foreach (var c in ((Component)frame).GetComponentsInChildren<Collider>())
                                 if (c.enabled && c.bounds.SqrDistance(palm) <= reach * reach) { near = true; break; }
                         if (!near) continue;
-                        try { DG.Tweening.ShortcutExtensions.DOKill(m.m_Dial, true); } catch { } // a step still turning finishes first
+                        try { DG.Tweening.ShortcutExtensions.DOKill(dial, true); } catch { } // a step still turning finishes first
                         _dialMaker = m;
-                        int index = m.m_CurrentDialIndex;
-                        _dialZero = m.m_Dial.localRotation * Quaternion.Euler(0f, 0f, 90f * index);
+                        int index = m.GetIndex();
+                        _dialZero = dial.localRotation * Quaternion.Euler(0f, 0f, 90f * index);
                         _dialStart = _dialAngle = -90f * index;
                         _dialShown = index;
                         _dialRef = TwistRef(hand, DialAxis());
@@ -134,10 +174,10 @@ namespace BendyVR.VR
             VRHands.SetHidden(hand, false);
             try
             {
-                int was = _dialMaker.m_CurrentDialIndex, now = Setting(_dialAngle);
-                _dialMaker.m_Dial.localRotation = _dialZero * Quaternion.Euler(0f, 0f, -90f * now);
-                _dialMaker.m_CurrentDialIndex = now;
-                if (now != was) { try { _dialMaker.m_AudioSwitch?.Play("select"); } catch { } }
+                int was = _dialMaker.GetIndex(), now = Setting(_dialAngle);
+                _dialMaker.Dial().localRotation = _dialZero * Quaternion.Euler(0f, 0f, -90f * now);
+                _dialMaker.SetIndex(now);
+                if (now != was) { try { _dialMaker.Click(); } catch { } }
                 VRInput.Haptic(hand, 0.04f, 0.6f);
             }
             catch { /* gone */ }
@@ -146,13 +186,15 @@ namespace BendyVR.VR
         /// <summary>For tests: turns the dial to a setting as a hand would, through the same snap.</summary>
         internal static string DebugTurnDial(int setting)
         {
-            if (Makers.Count == 0) return "no machine";
-            _dialMaker = Makers[0];
-            int index = _dialMaker.m_CurrentDialIndex;
-            _dialZero = _dialMaker.m_Dial.localRotation * Quaternion.Euler(0f, 0f, 90f * index);
+            DialOf m = null;
+            foreach (var d in Dials()) { try { if (d.Dial() != null) m = d; } catch { } } // the newest live one
+            if (m == null) return "no machine";
+            _dialMaker = m;
+            int index = m.GetIndex();
+            _dialZero = m.Dial().localRotation * Quaternion.Euler(0f, 0f, 90f * index);
             _dialAngle = -90f * setting + 20f; // let go a little off the setting: it snaps
             LetGoOfDial(Hand.Right);
-            return $"was {index}, now {_dialMaker.m_CurrentDialIndex}, dial z {_dialMaker.m_Dial.localEulerAngles.z:F0}";
+            return $"was {index}, now {m.GetIndex()}, dial z {m.Dial().localEulerAngles.z:F0}";
         }
 
         /// <summary>The machine has finished making something: look for it as it comes out.</summary>

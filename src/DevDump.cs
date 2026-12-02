@@ -12804,6 +12804,658 @@ namespace BendyVR
 
         /// <summary>Round 194: walking up to the melting tommy gun plays it (it could be left unreachable).</summary>
         /// <summary>Round 218: chapter 3's gear boxes, and whether any part of one was taken on as a loose prop.</summary>
+        /// <summary>The mod's per-level setup, as Mod runs it when a level loads in VR, each step timed.</summary>
+        private static void TimedSceneHooks(UnityEngine.SceneManagement.Scene scene)
+        {
+            void T(string what, Action a)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                try { a(); } catch (Exception e) { Log($"   {what} failed: {e.Message}"); }
+                if (sw.ElapsedMilliseconds > 30) Log($"   {what}: {sw.ElapsedMilliseconds} ms");
+            }
+            Log($"hooks for {scene.name}:");
+            var all = System.Diagnostics.Stopwatch.StartNew();
+            T("props", () => VRRegularInteractables.RegisterSceneProps(scene));
+            T("trash cans", () => Log("   trash cans copied: " + VREnemyBodies.AddTrashCans(scene)));
+            T("decals", () => VRHitMarks.AddDecalCards(scene));
+            T("switches", () => VRSwitches.OnSceneLoaded(scene));
+            T("ch3 tasks", () => VRChapter3Tasks.OnSceneLoaded(scene));
+            T("ch3", () => VRChapter3.OnSceneLoaded());
+            T("later chapters", () => VRLaterChapters.OnSceneLoaded(scene));
+            T("performance", () => VRPerformance.OnSceneLoaded(scene));
+            T("post effects", () => VRPostEffects.OnSceneLoaded());
+            T("scene optimizations", () => VRSceneOptimizations.OnSceneLoaded());
+            Log($"   all: {all.ElapsedMilliseconds} ms");
+        }
+
+        private static void TimedUnloadHooks()
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                VRValves.OnSceneUnloaded(); VRRegularInteractables.OnSceneUnloaded(); VRPhysicalButtons.OnSceneUnloaded();
+                VRHingedLids.OnSceneUnloaded(); VRItemDock.OnSceneUnloaded(); VRLevers.OnSceneUnloaded(); VRDarts.OnSceneUnloaded();
+                VRTriggers.OnSceneUnloaded(); VRDoors.OnSceneUnloaded(); VRTouchables.OnSceneUnloaded(); VRChapter3Tasks.OnSceneUnloaded();
+                VRWeapon.OnSceneUnloaded(); VRFlashlight.OnSceneUnloaded(); VRSeeingTool.OnSceneUnloaded(); VRBoat.OnSceneUnloaded();
+                VRClosets.OnSceneUnloaded(); VRChapter3.OnSceneUnloaded(); VRSlides.OnSceneUnloaded(); VRLaterChapters.OnSceneUnloaded();
+                VRCarnival.OnSceneUnloaded(); VRInkMaker.OnSceneUnloaded();
+            }
+            catch (Exception e) { Log("unload hooks failed: " + e); }
+            Log($"unload hooks: {sw.ElapsedMilliseconds} ms");
+        }
+
+        /// <summary>
+        /// Round 220: chapter 4 finished the game's way (its chapter controller completes it: the save moves on to chapter
+        /// 5 and loads it), with the mod's level setup run on both, every frame counted. Then chapter 5's dial.
+        /// </summary>
+        private static IEnumerator Round220()
+        {
+            Application.runInBackground = true;
+            yield return LoadTestChapter("CH4");
+            yield return Wait(6f);
+            var ch4 = SceneManager.GetSceneByName("CH4");
+            TimedSceneHooks(ch4);
+            yield return Wait(2f);
+            ChapterController chapter = null;
+            try { chapter = GameManager.Instance.CurrentChapter.TryCast<ChapterController>(); } catch (Exception e) { Log("chapter failed " + e.Message); }
+            if (chapter == null) { Log("no chapter controller"); Log("== done"); yield return Wait(1f); Application.Quit(); yield break; }
+            Log($"chapter {chapter.m_Chapter} active={chapter.m_IsActive}: completing it");
+            UseTestSlot();
+            try
+            {
+                var save = GameManager.Instance.GameData.CurrentSaveFile;
+                if (save.CH4Data == null) { save.CH4Data = new CH4DataVO(); Log("test save had no chapter 4 record: made one"); }
+            }
+            catch (Exception e) { Log("save record failed " + e.Message); }
+            bool unloaded = false;
+            try { chapter.CompleteChapter(); } catch (Exception e) { Log("complete failed " + e); }
+            int lastFrame = Time.frameCount;
+            float start = Time.realtimeSinceStartup, worst = 0f, prev = start;
+            bool hooked = false;
+            while (Time.realtimeSinceStartup - start < 120f)
+            {
+                yield return null;
+                float now = Time.realtimeSinceStartup;
+                if (now - prev > worst) worst = now - prev;
+                if (now - prev > 1f) Log($"   long frame {now - prev:F1} s at {now - start:F1} s");
+                prev = now;
+                var ch5 = SceneManager.GetSceneByName("CH5");
+                if (!unloaded && !SceneManager.GetSceneByName("CH4").isLoaded) { unloaded = true; Log($"CH4 gone at {now - start:F1} s"); TimedUnloadHooks(); }
+                if (!hooked && ch5.IsValid() && ch5.isLoaded)
+                {
+                    bool ready = false;
+                    try { ready = GameManager.Instance.Player != null && GameManager.Instance.CurrentChapter != null; } catch { }
+                    if (ready)
+                    {
+                        hooked = true;
+                        Log($"CH5 loaded at {now - start:F1} s, frames {Time.frameCount - lastFrame}");
+                        TimedSceneHooks(ch5);
+                        break;
+                    }
+                }
+            }
+            Log($"after {Time.realtimeSinceStartup - start:F1} s: scenes {string.Join(",", Enumerable.Range(0, SceneManager.sceneCount).Select(i => SceneManager.GetSceneAt(i).name))}, worst frame {worst:F1} s, chapter {(GameManager.Instance.CurrentChapter != null ? GameManager.Instance.CurrentChapter.name : "none")}");
+            for (int i = 0; i < 10; i++)
+            {
+                yield return Wait(3f);
+                string p = "?";
+                try { p = V(((Component)GameManager.Instance.Player).transform.position); } catch { }
+                Log($"   +{(i + 1) * 3} s: frame {Time.frameCount}, player {p}, worst {worst:F1}");
+            }
+            // Chapter 5's dial, turned by hand as chapter 4's is.
+            foreach (var m in Resources.FindObjectsOfTypeAll<CH5InkMakerController>())
+                if (((Component)m).gameObject.scene.IsValid()) VRInkMaker.Add(m);
+            try { Log("ch5 dial to 3: " + VRInkMaker.DebugTurnDial(3)); Log("ch5 dial to 0: " + VRInkMaker.DebugTurnDial(0)); }
+            catch (Exception e) { Log("ch5 dial failed " + e); }
+            try
+            {
+                foreach (var m in Resources.FindObjectsOfTypeAll<CH5InkMakerController>())
+                    if (((Component)m).gameObject.scene.IsValid() && m.m_DialFrame != null)
+                        Log($"ch5 dial frame: hand-only={BendyVR.Patches.InteractionSource.IsPhysical(m.m_DialFrame)} touchable={VRTouchables.IsTouchable(m.m_DialFrame)} is dial={VRInkMaker.IsDial(m.m_DialFrame)}");
+            }
+            catch (Exception e) { Log("ch5 dial frame failed " + e.Message); }
+            Log("== done");
+            yield return Wait(1f);
+            Application.Quit();
+        }
+
+        /// <summary>
+        /// Round 219, chapter 3: the empty soup pot answers a touch; a weapon thrown through the dropbox goes in; the
+        /// closets no longer count you as stepping in from the floor above or below.
+        /// </summary>
+        /// <summary>
+        /// Chapter 4's levers and wheels from the edge of the game's own reach: the trigger must be held back on each,
+        /// by the same cast the game makes (the old check cast only as far as the controller's look distance).
+        /// </summary>
+        private static IEnumerator Round224()
+        {
+            Application.runInBackground = true;
+            yield return LoadTestChapter("CH4");
+            yield return Wait(6f);
+            for (int i = 0; i < SceneManager.sceneCount; i++) TimedSceneHooks(SceneManager.GetSceneAt(i));
+            yield return Wait(2f);
+            var player = GameManager.Instance.Player;
+            var c = player.m_Interaction;
+            Log($"controller look distance {c.m_LookDistance:F2}, sphere {c.m_SphereCastThickness:F2}; the game's own distance passed in: {BendyVR.Patches.InteractionSource.LastDistance:F2}");
+            float reach = Mathf.Max(BendyVR.Patches.InteractionSource.LastDistance, c.m_LookDistance);
+            int ok = 0, bad = 0;
+            foreach (var it in Resources.FindObjectsOfTypeAll<Interactable>())
+            {
+                if (it == null || !((Component)it).gameObject.scene.IsValid() || !((Component)it).gameObject.activeInHierarchy) continue;
+                bool lever = BendyVR.VR.VRLevers.IsLever(it) && !BendyVR.VR.VRLevers.TriggerWorks(it), valve = VRConfig.PhysicalValves.Value && BendyVR.VR.VRValves.IsValve(it);
+                if (!lever && !valve) continue;
+                var col = ((Component)it).GetComponent<Collider>();
+                if (col == null || !col.enabled) continue;
+                var target = col.bounds.center;
+                foreach (float share in new[] { 0.5f, 0.9f })
+                {
+                    // From in front of it (towards where the player can stand), share of the reach away.
+                    var dir = (((Component)player).transform.position - target); dir.y = 0f;
+                    if (dir.sqrMagnitude < 1e-4f) dir = Vector3.forward;
+                    var from = target + dir.normalized * reach * share;
+                    bool blocked = BendyVR.Patches.InteractionSource.DebugDecide(c, from, (target - from).normalized, reach);
+                    bool sees = Physics.SphereCast(from, c.m_SphereCastThickness, (target - from).normalized, out var hit, reach, ~c.m_IgnoreLayers.value) && hit.transform.GetComponent<Interactable>() == it;
+                    bool oldBlocked = (from - target).magnitude <= c.m_LookDistance && sees;
+                    if (sees) { if (blocked) ok++; else bad++; }
+                    Log($"{(lever ? "lever" : "wheel")} '{((Component)it).name}' at {share:P0} of reach: game's cast reaches it={sees}, held back now={blocked}, held back before={oldBlocked}");
+                }
+            }
+            Log($"reached and held back {ok}, reached and let through {bad} (want 0)");
+            Log("== done");
+            yield return Wait(1f);
+            Application.Quit();
+        }
+
+        internal static string BulletLog = "";
+        public static void BulletSeen(GameObject other)
+        {
+            try { if (BulletLog.Length < 600) BulletLog += $"[{other.name} L{other.layer} hittable={(other.GetComponent<Ai.BaseAiController>() != null)}] "; } catch { }
+        }
+
+        /// <summary>Round 225: what a tommy gun shot hits on enemies and cutouts, and whether it does damage.</summary>
+        private static IEnumerator Round225()
+        {
+            Application.runInBackground = true;
+            foreach (var ch in new[] { "CH3", "CH4" })
+            {
+                if (ch == "CH3") yield return LoadTestChapter("CH3");
+                else { GameManager.Instance.CurrentChapter.LoadChapter("CH4"); yield return Wait(40f); UseTestSlot(); }
+                yield return Wait(6f);
+                for (int i = 0; i < SceneManager.sceneCount; i++) TimedSceneHooks(SceneManager.GetSceneAt(i));
+                yield return Wait(1f);
+                GunWeapon gun = null;
+                foreach (var w in Resources.FindObjectsOfTypeAll<BaseWeapon>())
+                    if (((Component)w).gameObject.scene.IsValid() && w.name.Contains("TommyGun") && w.TryCast<GunWeapon>() != null) { gun = w.TryCast<GunWeapon>(); break; }
+                if (gun == null) { Log($"{ch}: no tommy gun"); continue; }
+                int mask = ~gun.m_IgnoreLayers.value;
+                foreach (var w in Resources.FindObjectsOfTypeAll<GunWeapon>()) Log($"  gun object {w.name} scene={((Component)w).gameObject.scene.name} range {w.m_WeaponRange:F2} active={((Component)w).gameObject.activeInHierarchy}");
+                Log($"{ch}: gun {gun.name}, range {gun.m_WeaponRange:F1}, layers hit: {Convert.ToString(mask, 2).PadLeft(32, '0')} (layer 6 hit={(mask & (1 << 6)) != 0})");
+                // An enemy put in front of the gun, with its stand-in body, shot with the gun's own bullet particles.
+                for (var u = ((Component)gun).transform; u != null; u = u.parent) if (!u.gameObject.activeSelf) u.gameObject.SetActive(true);
+                Ai.BaseAiController enemy = null;
+                foreach (var ai in Resources.FindObjectsOfTypeAll<Ai.BaseAiController>())
+                    if (((Component)ai).gameObject.scene.IsValid() && ai.m_CharacterController != null && ai.m_Health > 0 && ai.m_Health < 100 && ai.name.Contains("Clone")) { enemy = ai; break; }
+                if (enemy == null) { Log("no enemy to shoot"); continue; }
+                var pp = ((Component)GameManager.Instance.Player).transform.position;
+                var bt = ((Component)gun.m_Bullets).transform;
+                var gt = ((Component)gun).transform;
+                var open = Vector3.forward; float far = 0f;
+                for (int a = 0; a < 16; a++)
+                {
+                    var d = Quaternion.Euler(0f, a * 22.5f, 0f) * Vector3.forward;
+                    float dist = Physics.Raycast(pp + Vector3.up * 2.5f, d, out var wh, 40f, ~(1 << 6) & ~(1 << 19), QueryTriggerInteraction.Ignore) ? wh.distance : 40f;
+                    if (dist > far) { far = dist; open = d; }
+                }
+                Log($"most open way {open:F2}, {far:F1} clear");
+                gt.position = pp + Vector3.up * 2.5f + open * 1.5f;
+                gt.rotation = Quaternion.FromToRotation(bt.forward, open) * gt.rotation;
+                for (var u = ((Component)enemy).transform; u != null; u = u.parent) if (!u.gameObject.activeSelf) u.gameObject.SetActive(true);
+                var cc = enemy.m_CharacterController;
+                var et = ((Component)enemy).transform;
+                et.position += (bt.position + open * 5f) - cc.bounds.center;
+                VREnemyBodies.Add(cc); VREnemyBodies.Follow(cc, true);
+                yield return new WaitForFixedUpdate();
+                yield return null;
+                try
+                {
+                    BendyVRMod.HarmonyInstance.Patch(HarmonyLib.AccessTools.Method(typeof(CH3InkBullet), "OnParticleCollision"),
+                        prefix: new HarmonyLib.HarmonyMethod(typeof(DevDump).GetMethod(nameof(BulletSeen), System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)));
+                }
+                catch (Exception e) { Log("bullet spy: " + e.Message); }
+                Log($"enemy thought {enemy.CurrentThought} invincible {enemy.m_IsInvincible} layer {((Component)cc).gameObject.layer} cc on the AI's object {((Component)cc).gameObject.Pointer == ((Component)enemy).gameObject.Pointer}");
+                Log($"{ch}: shooting '{enemy.name}' at {cc.bounds.center:F1} from {bt.position:F1} along {bt.forward:F2}; bullets: {VRGuns.DebugBullets(gun)}");
+                var probe = Physics.Raycast(bt.position, bt.forward, out var ph, 20f) ? $"{ph.collider.name}[L{ph.collider.gameObject.layer}] d{ph.distance:F1}" : "nothing";
+                Log($"  first thing on the bullets' line: {probe}");
+                foreach (bool fixd in new[] { false, true })
+                {
+                    if (fixd) VRGuns.PassStandIns(gun);
+                    int hp0 = enemy.m_CurrentHealth;
+                    BulletLog = "";
+                    for (int k = 0; k < 6; k++)
+                    {
+                        var aim = (cc.bounds.center - bt.position).normalized;
+                        gt.rotation = Quaternion.FromToRotation(bt.forward, aim) * gt.rotation;
+                        gun.m_Bullets.Emit(3);
+                        yield return Wait(0.25f);
+                    }
+                    yield return Wait(0.5f);
+                    Log($"  {(fixd ? "with the fix" : "as before")}: bullets {VRGuns.DebugBullets(gun)} health {hp0} -> {enemy.m_CurrentHealth}; bullets touched {BulletLog}");
+                }
+            }
+            Log("== done");
+            yield return Wait(1f);
+            Application.Quit();
+        }
+
+        /// <summary>Every lever and switch in chapters 3 and 4: whether the mod has it, whether the trigger is let through.</summary>
+        private static IEnumerator Round223()
+        {
+            Application.runInBackground = true;
+            foreach (var ch in new[] { "CH3", "CH4" })
+            {
+                if (ch == "CH3") yield return LoadTestChapter("CH3");
+                else { GameManager.Instance.CurrentChapter.LoadChapter("CH4"); yield return Wait(40f); UseTestSlot(); }
+                yield return Wait(6f);
+                for (int i = 0; i < SceneManager.sceneCount; i++) TimedSceneHooks(SceneManager.GetSceneAt(i));
+                yield return Wait(1f);
+                int n = 0;
+                foreach (var it in Resources.FindObjectsOfTypeAll<Interactable>())
+                {
+                    try
+                    {
+                        if (!((Component)it).gameObject.scene.IsValid()) continue;
+                        string type = it.GetIl2CppType().Name, name = ((Component)it).name;
+                        bool lever = BendyVR.VR.VRLevers.IsLever(it);
+                        bool looks = lever || (type + name).IndexOf("Lever", StringComparison.OrdinalIgnoreCase) >= 0 || (type + name).IndexOf("Switch", StringComparison.OrdinalIgnoreCase) >= 0 || type.Contains("SaveStation") || (type + name).IndexOf("Handle", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!looks) continue;
+                        n++;
+                        Log($"{ch} {type} '{name}': lever={lever} triggerWorks={BendyVR.VR.VRLevers.TriggerWorks(it)} physical(trigger blocked)={BendyVR.Patches.InteractionSource.IsPhysical(it)} active={it.Active}");
+                    }
+                    catch (Exception e) { Log("item failed " + e.Message); }
+                }
+                Log($"{ch}: {n} levers/switches listed");
+            }
+            Log("== done");
+            yield return Wait(1f);
+            Application.Quit();
+        }
+
+        /// <summary>
+        /// The melting tommy gun before its task listens for it (Alice's mission-start dialogue still on): door open,
+        /// standing right at it, walking up must not melt it. Once a listener is there, it melts as before.
+        /// </summary>
+        private static IEnumerator Round222()
+        {
+            Application.runInBackground = true;
+            foreach (var t in new[] { typeof(Patches.WeaponStationOpenPatch), typeof(Patches.WeaponStationOpenedPatch), typeof(Patches.WeaponStationClosePatch) })
+                BendyVRMod.HarmonyInstance.CreateClassProcessor(t).Patch();
+            yield return LoadTestChapter("CH3");
+            yield return Wait(6f);
+            float ws = VRRig.WorldScale;
+            var player = GameManager.Instance.Player;
+            CH3WeaponStation station = null;
+            foreach (var x in Resources.FindObjectsOfTypeAll<CH3WeaponStation>())
+                if (((Component)x).gameObject.scene.IsValid()) { station = x; VRWeapon.AddStation(x); }
+            CH3WeaponStationController ctl = null;
+            foreach (var c in Resources.FindObjectsOfTypeAll<CH3WeaponStationController>()) if (((Component)c).gameObject.scene.IsValid()) ctl = c;
+            if (station == null || station.m_TommyGunFake == null) { Log("no station or fake"); Log("== done"); yield return Wait(1f); Application.Quit(); yield break; }
+            var fake = station.m_TommyGunFake;
+            Log($"start: {VRWeapon.DebugFake()}");
+            var tr = ((Component)fake).transform;
+            while (tr != null) { tr.gameObject.SetActive(true); tr = tr.parent; }
+            try { fake.ResetInteraction(); fake.SetActive(true); } catch (Exception e) { Log("fake on: " + e.Message); }
+            try { if (ctl != null) ctl.Open(); else station.Open(); } catch (Exception e) { Log("open: " + e.Message); }
+            yield return Wait(6f);
+            {
+                var col = ((Component)fake).GetComponentInChildren<Collider>();
+                var dir = ((Component)station).transform.forward;
+                TeleportPlayer(player, ((Component)fake).transform.position + dir * 0.6f * ws - Vector3.up * 0.5f * ws);
+                var me = ((Component)player).transform.position;
+                var edge = col.bounds.ClosestPoint(new Vector3(me.x, col.bounds.center.y, me.z));
+                var flat = new Vector3(me.x - edge.x, 0f, me.z - edge.z).normalized;
+                TeleportPlayer(player, new Vector3(edge.x, me.y, edge.z) + flat * 0.5f * ws);
+            }
+            yield return null;
+            Log($"door open, nothing listening yet: {VRWeapon.DebugFake()}");
+            for (float until = Time.unscaledTime + 1.5f; Time.unscaledTime < until;) { VRWeapon.DebugWalkUp(3.05f); yield return null; }
+            Log($"stood at it 1.5 s: melted={fake.isInteracted} active={fake.Active} (want False, True)");
+            int melted = 0;
+            var handler = Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate<Il2CppSystem.EventHandler>(
+                new Action<Il2CppSystem.Object, Il2CppSystem.EventArgs>((o, e) => melted++));
+            fake.add_OnInteracted(handler);
+            Log($"the task listening: {VRWeapon.DebugFake()}");
+            for (float until = Time.unscaledTime + 1.5f; Time.unscaledTime < until;) { VRWeapon.DebugWalkUp(3.05f); yield return null; }
+            Log($"stood at it 1.5 s more: heard {melted}x melted={fake.isInteracted} (want 1, True)");
+            Log("== done");
+            yield return Wait(2f);
+            Application.Quit();
+        }
+
+        /// <summary>
+        /// The Bertrum fight, from save slot 1 (read only: saves outside slot 3 are blocked). The tape in his room is
+        /// played to start it; once it runs, what it costs is measured: both eyes at 2692 round eight ways, the CPU's
+        /// frame, and what is drawn (lights, shadows, renderers) near him.
+        /// </summary>
+        private static IEnumerator Round221()
+        {
+            Application.runInBackground = true;
+            yield return Wait(30f);
+            string chapter = null;
+            try
+            {
+                var data = GameManager.Instance.GameData;
+                var f = data.SaveFiles[0];
+                Log($"slot 1: chapter={f.CurrentChapter} playtime={f.PlayTime}");
+                if (_continueIndex < 0) _continueIndex = data.ContinueIndex;
+                data.CurrentSaveFile = f;
+                chapter = f.CurrentChapter.ToString();
+            }
+            catch (Exception e) { Log("slot 1 failed " + e); }
+            string scene = chapter != null && chapter.Contains("4") ? "CH4" : "CH4";
+            SceneManager.LoadSceneAsync(scene, LoadSceneMode.Single);
+            float giveUp = Time.realtimeSinceStartup + 150f;
+            while (Time.realtimeSinceStartup < giveUp)
+            {
+                bool ready = false;
+                try { var g = GameManager.Instance; ready = g != null && g.Player != null && g.CurrentChapter != null && UnityEngine.Object.FindObjectOfType<CH4BertrumController>() != null; } catch { }
+                if (ready) break;
+                yield return Wait(1f);
+            }
+            yield return Wait(10f);
+            try { GameManager.Instance.GameData.CurrentSaveFile = GameManager.Instance.GameData.SaveFiles[0]; } catch { }
+            for (int i = 0; i < SceneManager.sceneCount; i++) TimedSceneHooks(SceneManager.GetSceneAt(i));
+            var bert = UnityEngine.Object.FindObjectOfType<CH4BertrumController>();
+            var player = GameManager.Instance.Player;
+            if (bert == null) { Log("no Bertrum"); Log("== done"); yield return Wait(1f); Application.Quit(); yield break; }
+            Log($"player at {V(((Component)player).transform.position)}, Bertrum at {V(((Component)bert).transform.position)}, tape at {(bert.m_AudioLog != null ? V(((Component)bert.m_AudioLog).transform.position) : "none")}");
+            try
+            {
+                var tape = ((Component)bert.m_AudioLog).transform.position;
+                TeleportPlayer(player, tape + (((Component)bert).transform.position - tape).normalized * 0f + Vector3.up * 0.2f);
+            }
+            catch (Exception e) { Log("move failed " + e.Message); }
+            yield return Wait(2f);
+            try { if (!bert.m_AudioLog.m_Active) { bert.Activate(); Log("Bertrum activated (as on entering his room)"); } } catch (Exception e) { Log("activate failed " + e.Message); }
+            yield return Wait(1f);
+            try { bert.m_AudioLog.Interact(); Log("tape played"); } catch (Exception e) { Log("tape failed " + e.Message); }
+            float until = Time.realtimeSinceStartup + 180f;
+            while (Time.realtimeSinceStartup < until && !bert.m_IsActive) yield return Wait(1f);
+            Log($"fight running={bert.m_IsActive} after {180f - (until - Time.realtimeSinceStartup):F0}s");
+            yield return Wait(8f);
+
+            VRConfig.VRPerformance.Value = !DevFlag("perfoff");
+            try { VRPostEffects.Apply(); } catch (Exception e) { Log("VR optimizations failed " + e.Message); }
+            for (int i = 0; i < SceneManager.sceneCount; i++) try { VRPerformance.OnSceneLoaded(SceneManager.GetSceneAt(i)); } catch { }
+            for (int i = 0; i < 30; i++) { try { VRPerformance.Update(); VRPostEffects.Update(); } catch { } yield return null; }
+
+            // What is near: lights (and their shadows), renderers, particles.
+            var at = ((Component)bert).transform.position;
+            float near = 40f * VRRig.WorldScale;
+            int nLights = 0, nShadow = 0, nRend = 0, nSkinned = 0, nPart = 0;
+            var lightTypes = new Dictionary<string, int>();
+            foreach (var l in UnityEngine.Object.FindObjectsOfType<Light>())
+            {
+                if (!l.enabled || !l.gameObject.activeInHierarchy || (l.transform.position - at).magnitude > near) continue;
+                nLights++; if (l.shadows != LightShadows.None) nShadow++;
+                string k = $"{l.type}/{l.renderMode}/{(l.shadows != LightShadows.None ? "shadow" : "noshadow")}/r{l.range:F0}/{(l.bakingOutput.isBaked ? "baked" : "realtime")}";
+                lightTypes[k] = lightTypes.TryGetValue(k, out var c0) ? c0 + 1 : 1;
+            }
+            foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy || (r.bounds.center - at).magnitude > near) continue;
+                nRend++; if (r.TryCast<SkinnedMeshRenderer>() != null) nSkinned++; if (r.TryCast<ParticleSystemRenderer>() != null) nPart++;
+            }
+            Log($"near Bertrum ({near:F0} units): {nLights} lights ({nShadow} with shadows), {nRend} renderers ({nSkinned} skinned, {nPart} particle)");
+            foreach (var kv in lightTypes) Log($"   lights {kv.Key}: {kv.Value}");
+            Log($"quality: pixel lights {QualitySettings.pixelLightCount}, shadows {QualitySettings.shadows} {QualitySettings.shadowResolution} distance {QualitySettings.shadowDistance} cascades {QualitySettings.shadowCascades}");
+
+            // CPU: the game's frame with nothing drawn.
+            var cam = GameManager.Instance.GameCamera.Camera;
+            var effectsCam = GameManager.Instance.GameCamera.WeaponCamera;
+            cam.enabled = false; if (effectsCam != null) effectsCam.enabled = false;
+            {
+                double tot = 0, worst = 0; int n = 0;
+                for (int f = 0; f < 150; f++) { yield return null; if (f < 10) continue; double d = Time.unscaledDeltaTime * 1000.0; tot += d; n++; if (d > worst) worst = d; }
+                Log($"CPU frame, nothing drawn, fight running={bert.m_IsActive}: {tot / n:F2} ms (worst {worst:F1})");
+            }
+
+            const int size = 2692;
+            var left = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32); left.Create();
+            var right = new RenderTexture(size, size, 24, RenderTextureFormat.ARGB32); right.Create();
+            var probe = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            var proj = EyeProjection(-1.35f, 1.25f, -1.4f, 1.4f, cam.nearClipPlane, cam.farClipPlane);
+            var ct = cam.transform;
+            double ms = 0;
+            IEnumerator Time2(float yaw, int frames)
+            {
+                double total = 0; int n = 0;
+                for (int f = 0; f < frames; f++)
+                {
+                    var head = ct.position;
+                    var rot = Quaternion.Euler(0f, yaw, 0f);
+                    var was = RenderTexture.active; RenderTexture.active = right; probe.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false); RenderTexture.active = was;
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    foreach (var (eye, rt) in new[] { (-0.032f, left), (0.032f, right) })
+                    {
+                        ct.rotation = rot;
+                        var p0 = ct.position; ct.position = head + rot * Vector3.right * eye * 3.05f;
+                        cam.projectionMatrix = proj; cam.targetTexture = rt; cam.Render(); cam.targetTexture = null;
+                        if (effectsCam != null)
+                        {
+                            int mask = effectsCam.cullingMask; effectsCam.cullingMask = 0;
+                            effectsCam.projectionMatrix = proj; effectsCam.targetTexture = rt; effectsCam.Render(); effectsCam.targetTexture = null; effectsCam.cullingMask = mask;
+                        }
+                        ct.position = p0;
+                    }
+                    was = RenderTexture.active; RenderTexture.active = right; probe.ReadPixels(new Rect(0, 0, 1, 1), 0, 0, false); RenderTexture.active = was;
+                    if (f >= 2) { total += sw.Elapsed.TotalMilliseconds; n++; }
+                    yield return null;
+                }
+                ms = n > 0 ? total / n : 0;
+            }
+            float baseYaw = ct.eulerAngles.y, worstYaw = baseYaw; double worstMs = 0;
+            IEnumerator Sweep(string label)
+            {
+                worstMs = 0;
+                var sb = new StringBuilder(label + ":");
+                for (int k = 0; k < 8; k++)
+                {
+                    yield return Time2(baseYaw + k * 45f, 10);
+                    sb.Append($" {k * 45}:{ms:F1}");
+                    if (ms > worstMs) { worstMs = ms; worstYaw = baseYaw + k * 45f; }
+                }
+                Log(sb + $"  worst {worstMs:F2} ms");
+            }
+            yield return Sweep("both eyes, as is");
+            float lookYaw = worstYaw;
+
+            // What each piece costs, at the worst view: on and off in turn, four times each, so drift cancels out.
+            IEnumerator AB(string what, Action off, Action on)
+            {
+                double tOn = 0, tOff = 0;
+                for (int r = 0; r < 4; r++)
+                {
+                    yield return Time2(lookYaw, 6); tOn += ms;
+                    try { off(); } catch (Exception e) { Log($"   {what} failed: {e.Message}"); yield break; }
+                    yield return Time2(lookYaw, 6); tOff += ms;
+                    try { on(); } catch { }
+                }
+                Log($"   {what}: on {tOn / 4:F2} ms, off {tOff / 4:F2} ms, saves {(tOn - tOff) / 4:F2}");
+            }
+            var ppMain = cam.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>();
+            var ppFx = effectsCam != null ? effectsCam.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>() : null;
+            foreach (var (name, pb) in new[] { ("main", ppMain), ("weapon camera", ppFx) })
+            {
+                var prof = pb != null ? pb.profile : null;
+                if (prof == null) { Log($"{name} post: none"); continue; }
+                Log($"{name} post (enabled {pb.enabled}, same profile as main {(ppMain != null && ppMain.profile != null && ppMain.profile.Pointer == prof.Pointer)}): AO={prof.ambientOcclusion.enabled} SSR={prof.screenSpaceReflection.enabled} DOF={prof.depthOfField.enabled} motionBlur={prof.motionBlur.enabled} eyeAdapt={prof.eyeAdaptation.enabled} bloom={prof.bloom.enabled} grading={prof.colorGrading.enabled} lut={prof.userLut.enabled} chroma={prof.chromaticAberration.enabled} grain={prof.grain.enabled} vignette={prof.vignette.enabled} dither={prof.dithering.enabled} fog={prof.fog.enabled} AA={prof.antialiasing.enabled} {prof.antialiasing.settings.method}");
+            }
+            if (!DevFlag("bertonly")) {
+            if (ppMain != null) yield return AB("main post-processing", () => ppMain.enabled = false, () => ppMain.enabled = true);
+            if (ppFx != null) yield return AB("weapon camera post-processing", () => ppFx.enabled = false, () => ppFx.enabled = true);
+            var prof2 = ppMain != null ? ppMain.profile : null;
+            if (prof2 != null)
+            {
+                if (prof2.bloom.enabled) yield return AB("bloom", () => prof2.bloom.enabled = false, () => prof2.bloom.enabled = true);
+                if (prof2.eyeAdaptation.enabled) yield return AB("eye adaptation", () => prof2.eyeAdaptation.enabled = false, () => prof2.eyeAdaptation.enabled = true);
+                if (prof2.colorGrading.enabled) yield return AB("colour grading", () => prof2.colorGrading.enabled = false, () => prof2.colorGrading.enabled = true);
+                if (prof2.vignette.enabled) yield return AB("vignette", () => prof2.vignette.enabled = false, () => prof2.vignette.enabled = true);
+                if (prof2.grain.enabled) yield return AB("grain", () => prof2.grain.enabled = false, () => prof2.grain.enabled = true);
+                if (prof2.antialiasing.enabled) yield return AB("antialiasing", () => prof2.antialiasing.enabled = false, () => prof2.antialiasing.enabled = true);
+                if (prof2.fog.enabled) yield return AB("post fog", () => prof2.fog.enabled = false, () => prof2.fog.enabled = true);
+                if (prof2.screenSpaceReflection.enabled) yield return AB("SSR", () => prof2.screenSpaceReflection.enabled = false, () => prof2.screenSpaceReflection.enabled = true);
+            }
+            var bright = cam.GetComponent<BrightnessImageEffect>();
+            if (bright != null && bright.enabled) yield return AB("brightness effect", () => bright.enabled = false, () => bright.enabled = true);
+            var vision = cam.GetComponent<VisionEffectController>();
+            if (vision != null && vision.enabled) yield return AB("vision effect", () => vision.enabled = false, () => vision.enabled = true);
+            var flare = cam.GetComponent<FlareLayer>();
+            if (flare != null && flare.enabled) yield return AB("flare layer", () => flare.enabled = false, () => flare.enabled = true);
+            var skinned = UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>().Where(r => r.enabled).ToList();
+            yield return AB($"skinned meshes ({skinned.Count})", () => { foreach (var r in skinned) r.enabled = false; }, () => { foreach (var r in skinned) r.enabled = true; });
+            var parts = UnityEngine.Object.FindObjectsOfType<ParticleSystemRenderer>().Where(r => r.enabled).ToList();
+            yield return AB($"particles ({parts.Count})", () => { foreach (var r in parts) r.enabled = false; }, () => { foreach (var r in parts) r.enabled = true; });
+            int pix = QualitySettings.pixelLightCount;
+            yield return AB($"pixel lights {pix} -> 2", () => QualitySettings.pixelLightCount = 2, () => QualitySettings.pixelLightCount = pix);
+            var bertRends = ((Component)bert).GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToList();
+            yield return AB($"Bertrum himself ({bertRends.Count} renderers)", () => { foreach (var r in bertRends) r.enabled = false; }, () => { foreach (var r in bertRends) r.enabled = true; });
+            }
+            // Bertrum's parts: which keep still relative to him over a few seconds of the fight, and their materials.
+            {
+                var root = ((Component)bert).transform;
+                var rs = root.GetComponentsInChildren<MeshRenderer>(true).ToList();
+                var first = rs.Select(r => root.worldToLocalMatrix * r.transform.localToWorldMatrix).ToList();
+                var on0 = rs.Select(r => r.enabled && r.gameObject.activeInHierarchy).ToList();
+                for (int f = 0; f < 600; f++) yield return null;
+                int still = 0, moved = 0, toggled = 0; var mats = new HashSet<IntPtr>(); var stillMats = new HashSet<IntPtr>(); int slots = 0;
+                var movers = new Dictionary<string, int>();
+                for (int i = 0; i < rs.Count; i++)
+                {
+                    var r = rs[i]; if (r == null) { toggled++; continue; } var m = root.worldToLocalMatrix * r.transform.localToWorldMatrix;
+                    bool same = true; for (int k = 0; k < 16; k++) if (Mathf.Abs(m[k] - first[i][k]) > 1e-3f) same = false;
+                    if ((r.enabled && r.gameObject.activeInHierarchy) != on0[i]) toggled++;
+                    foreach (var mt in r.sharedMaterials) if (mt != null) { mats.Add(mt.Pointer); slots++; if (same) stillMats.Add(mt.Pointer); }
+                    if (same) still++; else { moved++; string k2 = r.transform.parent != null ? r.transform.parent.name : "-"; movers[k2] = movers.TryGetValue(k2, out var c2) ? c2 + 1 : 1; }
+                }
+                Log($"Bertrum's mesh parts: {rs.Count} ({slots} material slots, {mats.Count} materials); still relative to him {still} ({stillMats.Count} materials), moved {moved}, switched on/off {toggled}; static {rs.Count(r => r != null && r.isPartOfStaticBatch)}");
+                rs = rs.Where(r => r != null).ToList();
+                var dis = rs.Where(r => r.sharedMaterials.Any(m => m != null && m.shader != null && m.shader.name.Contains("Dissolve"))).Count();
+                var ex = rs.Take(6).Select(r => r.name + "/" + (r.sharedMaterial != null ? r.sharedMaterial.name : "-"));
+                Log($"   with the dissolve shader {dis}; e.g. " + string.Join(", ", ex));
+                Log("   moving parts under: " + string.Join(", ", movers.OrderByDescending(kv => kv.Value).Take(12).Select(kv => $"{kv.Key} {kv.Value}")));
+            }
+            if (DevFlag("bertonly"))
+            {
+                var pm = cam.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>();
+                var pr = pm != null ? pm.profile : null;
+                if (pr != null && pr.bloom.enabled) yield return AB("main camera's bloom (the colour camera's stays)", () => pr.bloom.enabled = false, () => pr.bloom.enabled = true);
+                var dissolve = UnityEngine.Object.FindObjectsOfType<Renderer>().Where(r => r.enabled && r.sharedMaterials.Any(m => m != null && m.shader != null && m.shader.name.Contains("Dissolve"))).ToList();
+                yield return AB($"dissolve-shader renderers ({dissolve.Count}: {string.Join(", ", dissolve.Take(4).Select(r => r.name))})", () => { foreach (var r in dissolve) r.enabled = false; }, () => { foreach (var r in dissolve) r.enabled = true; });
+            }
+            if (DevFlag("bertonly"))
+            {
+                var pm2 = cam.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>();
+                bool BloomNow() { try { return pm2 != null && pm2.profile != null && pm2.profile.bloom.enabled; } catch { return false; } }
+                bool keepExtra = VRConfig.VRExtraOptimized.Value;
+                VRConfig.VRExtraOptimized.Value = true; VRConfig.VRPerformance.Value = true;
+                yield return Wait(0.6f); VRSceneOptimizations.Update();
+                Log($"single bloom, setting on (extra): main bloom now {BloomNow()} (want False); {VRSceneOptimizations.DebugState()}");
+                VRConfig.VRPerformance.Value = false;
+                yield return Wait(0.6f); VRSceneOptimizations.Update();
+                Log($"single bloom, setting off: main bloom now {BloomNow()} (want True)");
+                VRConfig.VRExtraOptimized.Value = keepExtra; VRConfig.VRPerformance.Value = true;
+            }
+            // What is on screen at the worst view.
+            {
+                cam.enabled = false;
+                yield return Time2(lookYaw, 3);
+                int seen = 0, slotsSeen = 0, statik = 0; var byShader = new Dictionary<string, int>();
+                foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                {
+                    if (!r.isVisible) continue;
+                    seen++; if (r.isPartOfStaticBatch) statik++;
+                    foreach (var m in r.sharedMaterials) { if (m == null) continue; slotsSeen++; string k = m.shader != null ? m.shader.name : "?"; byShader[k] = byShader.TryGetValue(k, out var c1) ? c1 + 1 : 1; }
+                }
+                Log($"seen at the worst angle: {seen} renderers ({statik} static-batched), {slotsSeen} material slots; rendering path {cam.actualRenderingPath}; by shader: " + string.Join(", ", byShader.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {kv.Value}")));
+            }
+            cam.enabled = true; if (effectsCam != null) effectsCam.enabled = true;
+            Log("== done");
+            yield return Wait(1f);
+            Application.Quit();
+        }
+
+        private static IEnumerator Round219()
+        {
+            Application.runInBackground = true;
+            try { Log("hand fit: " + BendyVR.VR.HandFit.DebugPlace() + "; VR open=" + VRSystem.Active + " openxr=" + VRSystem.OpenXR); } catch (Exception e) { Log("hand fit failed " + e); }
+            yield return LoadTestChapter("CH3");
+            yield return Wait(6f);
+            var player = GameManager.Instance.Player;
+            try
+            {
+                VRChapter3.OnSceneLoaded();
+                foreach (var c in Resources.FindObjectsOfTypeAll<CH3SafehouseController>())
+                    if (((Component)c).gameObject.scene.IsValid() && c.m_EmptyPot != null)
+                        Log($"empty pot: active={c.m_EmptyPot.Active} touch: {VRTouchables.DebugTouch(c.m_EmptyPot)}; trigger still works={!BendyVR.Patches.InteractionSource.IsPhysical(c.m_EmptyPot)}");
+            }
+            catch (Exception e) { Log("pot failed " + e); }
+
+            try
+            {
+                VRChapter3Tasks.OnSceneLoaded(SceneManager.GetSceneByName("CH3"));
+                CH3Dropbox box = null;
+                foreach (var b in Resources.FindObjectsOfTypeAll<CH3Dropbox>()) if (((Component)b).gameObject.scene.IsValid()) box = b;
+                if (box != null)
+                {
+                    box.SetActive(true);
+                    var c = ((Component)box).GetComponent<Collider>();
+                    var at = c != null ? c.bounds.center : ((Component)box).transform.position;
+                    float ws = VRRig.WorldScale;
+                    var drawn = VRChapter3Tasks.ThrowArea(box);
+                    Log($"dropbox volume {(c != null ? Box(c.bounds) : "none")}, drawn box {Box(drawn)}, ws {ws:F2}");
+                    at = drawn.center;
+                    bool miss = VRChapter3Tasks.ThrownInto(at + Vector3.right * 3f * ws, at + Vector3.right * 2f * ws);
+                    int took = 0;
+                    box.add_OnInteracted(Il2CppInterop.Runtime.DelegateSupport.ConvertDelegate<Il2CppSystem.EventHandler>(
+                        new Action<Il2CppSystem.Object, Il2CppSystem.EventArgs>((o, e) => { took++; })));
+                    // A fast throw: from one side of the box to the other in a single frame.
+                    bool hit = VRChapter3Tasks.ThrownInto(at - Vector3.right * 1.2f * ws, at + Vector3.right * 1.2f * ws);
+                    Log($"dropbox: a throw past it went in={miss}; a throw through it went in={hit}, box took it {took}x");
+                }
+                else Log("no dropbox");
+            }
+            catch (Exception e) { Log("dropbox failed " + e); }
+
+            try
+            {
+                int n = 0;
+                foreach (var st in Resources.FindObjectsOfTypeAll<LittleMiracleStationController>())
+                {
+                    if (!((Component)st).gameObject.scene.IsValid() || st.m_HidePosition == null) continue;
+                    VRClosets.Register(st);
+                    var hide = st.m_HidePosition.position;
+                    // Other floors straight above and below the spot.
+                    var floors = new List<string>();
+                    foreach (var h in Physics.RaycastAll(hide + Vector3.up * 200f, Vector3.down, 400f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                        if (Mathf.Abs(h.point.y - hide.y) > 3f) floors.Add($"{h.point.y - hide.y:F0}");
+                    var at = ((Component)player).transform.position;
+                    TeleportPlayer(player, hide);
+                    bool inside = VRClosets.DebugInside(st);
+                    TeleportPlayer(player, hide + Vector3.down * 25f);
+                    bool below = VRClosets.DebugInside(st);
+                    TeleportPlayer(player, hide + Vector3.up * 25f);
+                    bool above = VRClosets.DebugInside(st);
+                    TeleportPlayer(player, at);
+                    Log($"closet {((Component)st).name} at y {hide.y:F0}: inside at the spot={inside}, 25 below={below}, 25 above={above}; other floors in its column at {string.Join(" ", floors)}");
+                    if (++n >= 12) break;
+                }
+            }
+            catch (Exception e) { Log("closets failed " + e); }
+            Log("== done");
+            yield return Wait(1f);
+            Application.Quit();
+        }
+
         private static IEnumerator Round218()
         {
             Application.runInBackground = true;
@@ -13641,6 +14293,13 @@ namespace BendyVR
             if (flag.Contains("survey45")) { yield return Survey45(flag.Contains("ch5") ? "CH5" : "CH4"); yield break; }
             if (flag.Contains("puddleview")) { yield return PuddleView(); yield break; }
             if (flag.Contains("buttonlook")) { yield return ButtonLook(); yield break; }
+            if (flag.Contains("round224")) { yield return Round224(); yield break; }
+            if (flag.Contains("round225")) { yield return Round225(); yield break; }
+            if (flag.Contains("round223")) { yield return Round223(); yield break; }
+            if (flag.Contains("round222")) { yield return Round222(); yield break; }
+            if (flag.Contains("round221")) { yield return Round221(); yield break; }
+            if (flag.Contains("round220")) { yield return Round220(); yield break; }
+            if (flag.Contains("round219")) { yield return Round219(); yield break; }
             if (flag.Contains("round218")) { yield return Round218(); yield break; }
             if (flag.Contains("round217")) { yield return Round217(); yield break; }
             if (flag.Contains("round216")) { yield return Round216(); yield break; }

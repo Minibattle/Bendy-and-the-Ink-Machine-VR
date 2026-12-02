@@ -50,6 +50,7 @@ namespace BendyVR.VR
         public static void OnApartmentLoaded(JoeyApartmentController joey)
         {
             _joey = joey;
+            VRRestart.GameFinished = true; // going on past the credits now restarts the game
             try { MakeShelfSolid(((Component)joey).gameObject.scene); } catch { }
             if (DebugSkip) return;
             if (_loading || (_ready && _ch1.IsValid() && _ch1.isLoaded)) return;

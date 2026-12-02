@@ -55,6 +55,9 @@ namespace BendyVR.VR
                         catch { return false; }
                     });
                 }
+                // The empty pot, once the three cans are in: touching it starts the soup (the trigger still works too).
+                if (_safehouse != null && _safehouse.m_EmptyPot != null)
+                    VRTouchables.Add(_safehouse.m_EmptyPot, keepTrigger: true, byShape: true);
                 // The ink toy in the bowl changes shape when touched.
                 foreach (var toy in Resources.FindObjectsOfTypeAll<InkToyController>())
                     if (((Component)toy).gameObject.scene.IsValid() && toy.m_ToyInteractable != null)

@@ -56,6 +56,74 @@ namespace BendyVR.VR
             return true;
         }
 
+        /// <summary>
+        /// The tommy gun does its damage with its bullet particles: what a bullet touches is hit, if that very object
+        /// can be hit. Enemies' invisible stand-in bodies (VREnemyBodies, there so thrown things bump into them) sit
+        /// in front of the enemy and took every bullet, doing nothing. The tommy gun's bullets pass through them.
+        /// </summary>
+        public static unsafe void PassStandIns(GunWeapon gun)
+        {
+            try
+            {
+                if (gun == null || !gun.name.Contains("TommyGun") || !Ready()) return;
+                int bit = 1 << VREnemyBodies.BodyLayer;
+                foreach (var ps in ((Component)gun).GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    IntPtr self = ps.Pointer; // the module is a struct holding just its particle system
+                    int m = 0;
+                    _getMask((IntPtr)(&self), (IntPtr)(&m));
+                    if ((m & bit) == 0) continue;
+                    m &= ~bit;
+                    _setMask((IntPtr)(&self), (IntPtr)(&m));
+                }
+            }
+            catch (Exception e) { ModLog.Warning($"[VR] Tommy gun bullets: {e.Message}"); }
+        }
+
+        // This game's build strips the collision module's layer property, so the engine calls are made directly.
+        private delegate void MaskDelegate(IntPtr module, IntPtr mask);
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.U1)]
+        private delegate bool EnabledDelegate(IntPtr module);
+        private static MaskDelegate _getMask, _setMask;
+        private static EnabledDelegate _enabled;
+        private static bool _resolved;
+
+        private static bool Ready()
+        {
+            if (!_resolved)
+            {
+                _resolved = true;
+                try
+                {
+                    _getMask = Il2CppInterop.Runtime.IL2CPP.ResolveICall<MaskDelegate>("UnityEngine.ParticleSystem/CollisionModule::get_collidesWith_Injected");
+                    _setMask = Il2CppInterop.Runtime.IL2CPP.ResolveICall<MaskDelegate>("UnityEngine.ParticleSystem/CollisionModule::set_collidesWith_Injected");
+                    _enabled = Il2CppInterop.Runtime.IL2CPP.ResolveICall<EnabledDelegate>("UnityEngine.ParticleSystem/CollisionModule::get_enabled_Injected");
+                }
+                catch (Exception e) { ModLog.Warning($"[VR] Tommy gun bullets: {e.Message}"); }
+            }
+            return _getMask != null && _setMask != null;
+        }
+
+        /// <summary>For tests: the layers the gun's bullet particles collide with.</summary>
+        internal static unsafe string DebugBullets(GunWeapon gun)
+        {
+            var sb = new System.Text.StringBuilder();
+            try
+            {
+                if (!Ready()) return "engine calls not found";
+                foreach (var ps in ((Component)gun).GetComponentsInChildren<ParticleSystem>(true))
+                {
+                    IntPtr self = ps.Pointer;
+                    int m = 0;
+                    _getMask((IntPtr)(&self), (IntPtr)(&m));
+                    bool on = _enabled != null && _enabled((IntPtr)(&self));
+                    sb.Append($"{ps.name}: collision {(on ? "on" : "off")} mask {m:X8} layer 6 {((m & (1 << VREnemyBodies.BodyLayer)) != 0 ? "hit" : "passed")}; ");
+                }
+            }
+            catch (Exception e) { sb.Append(e.Message); }
+            return sb.ToString();
+        }
+
         /// <summary>Per frame: nothing to draw any more (the laser sight was removed).</summary>
         public static void Update() => VRGunFlash.Update();
 

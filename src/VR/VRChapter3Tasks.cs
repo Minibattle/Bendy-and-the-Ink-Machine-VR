@@ -102,6 +102,60 @@ namespace BendyVR.VR
             }
         }
 
+        /// <summary>
+        /// A thrown weapon whose head passes through a dropbox waiting for one goes in, as if put in by hand. The line
+        /// it flew along this frame is checked in steps, so a fast throw does not skip over the box.
+        /// </summary>
+        public static bool ThrownInto(Vector3 from, Vector3 to)
+        {
+            if (Boxes.Count == 0) return false;
+            float margin = 0.1f * VRRig.WorldScale;
+            foreach (var b in Boxes)
+            {
+                try
+                {
+                    if (!b.Active || !((Component)b).gameObject.activeInHierarchy || VRItemDock.IsSlot(b)) continue;
+                    var area = ThrowArea(b);
+                    area.Expand(margin * 2f);
+                    bool inside = false;
+                    for (int k = 0; k <= 4 && !inside; k++) inside = area.Contains(Vector3.Lerp(from, to, k / 4f));
+                    if (!inside) continue;
+                    VRWeapon.LetGoForDropbox();
+                    _nextTap = 0f;
+                    Perform(b, VRRig.Dominant, "[VR] Thrown weapon went into the dropbox.");
+                    VRItemDock.DeliveredAll();
+                    return true;
+                }
+                catch { /* gone */ }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// The box itself, as drawn: its interaction volume reaches a couple of metres round it, and a throw anywhere
+        /// near counted as going in.
+        /// </summary>
+        internal static Bounds ThrowArea(Component box)
+        {
+            var b = new Bounds(); bool any = false;
+            foreach (var r in box.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (r == null || !r.enabled || r.name.StartsWith("BendyVR_")) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            if (!any && box.transform.parent != null)
+                foreach (var r in box.transform.parent.GetComponentsInChildren<MeshRenderer>())
+                {
+                    if (r == null || !r.enabled || r.name.StartsWith("BendyVR_")) continue;
+                    if ((r.bounds.center - box.transform.position).sqrMagnitude > 9f * VRRig.WorldScale * VRRig.WorldScale) continue;
+                    if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+                }
+            if (any) return b;
+            var area = AreaOf(box);
+            area.Expand(-Mathf.Min(area.size.x, area.size.z) * 0.5f); // no drawn box found: the middle of the volume
+            return area;
+        }
+
         /// <summary>The wrench, thrown, struck this: a gear box it can open opens.</summary>
         public static void Struck(Collider collider, MeleeWeapon weapon)
         {

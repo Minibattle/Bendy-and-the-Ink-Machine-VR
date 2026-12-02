@@ -23,7 +23,7 @@ namespace BendyVR.Patches
         public static readonly ToggleOption VRPerformance = new ToggleOption("BENDYVR_VR_PERFORMANCE", "VR Optimizations",
             new[] { "Off", "On", "Extra Optimized" }, () => VRConfig.OptimizationLevel,
             v => { VRConfig.VRPerformance.Value = v > 0; VRConfig.VRExtraOptimized.Value = v == 2; VRConfig.Save(); VRPostEffects.Apply(); });
-        public static readonly ToggleOption AutoUpdate = new ToggleOption("BENDYVR_AUTO_UPDATE", "Auto-Update",
+        public static readonly ToggleOption AutoUpdate = new ToggleOption("BENDYVR_AUTO_UPDATE", "Mod Auto-Updater",
             () => VRConfig.AutoUpdate.Value, v => { VRConfig.AutoUpdate.Value = v; VRConfig.Save(); }); // checked at the next start
         private static readonly ToggleOption[] All = { MergeEyes, ComfortMode, MovementVignette, VRPerformance, AutoUpdate };
 

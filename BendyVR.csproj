@@ -64,7 +64,7 @@
   </ItemGroup>
 
   <Target Name="CopyToGameFolder" AfterTargets="Build" Condition="'$(CopyToGame)' == 'true' And Exists('$(GameDir)')">
-    <Copy SourceFiles="$(TargetPath);lib\openvr_api.dll" DestinationFolder="$(BepDir)\plugins\BendyVR" />
+    <Copy SourceFiles="$(TargetPath);lib\openvr_api.dll;lib\bendyvr_xr.dll;lib\openxr_loader.dll" DestinationFolder="$(BepDir)\plugins\BendyVR" />
     <Message Importance="high" Text="BendyVR copied to $(BepDir)\plugins\BendyVR" />
   </Target>
 

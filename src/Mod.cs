@@ -202,6 +202,7 @@ namespace BendyVR
             Trace.Step("scene loaded " + sceneName);
             if (_dump) { DevDump.Start(); return; }
             if (!_vr) return;
+            if (VRRestart.OnSceneLoaded(sceneName)) return; // the end of the game: restarting it
             if (VREnding.IsEndingScene(scene)) return; // the ending's chapter 1, asleep behind the apartment door
             EnsureCreated();
             if (!_vr) return;

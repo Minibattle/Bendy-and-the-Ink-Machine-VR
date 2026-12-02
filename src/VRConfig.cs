@@ -30,6 +30,7 @@ namespace BendyVR
         public static ConfigEntry<bool> RoomScale;
         public static ConfigEntry<bool> LeftHanded;
         public static ConfigEntry<string> ControllerProfile;
+        public static ConfigEntry<bool> UseOpenXR;
         public static ConfigEntry<bool> AutoUpdate;
 
         public static ConfigEntry<float> LaserSmoothing;
@@ -117,6 +118,7 @@ namespace BendyVR
             LeftHanded = Entry("LeftHanded", false, "Left handed", "Swap the dominant hand (laser, interaction, weapon).");
 
             ControllerProfile = Entry("ControllerProfile", "auto", "Controller bindings", "auto = each controller's own profile (unknown controllers like Steam Frame use Quest Touch). quest = Quest Touch layout on every controller.");
+            UseOpenXR = Entry("UseOpenXR", true, "Play without SteamVR (OpenXR)", "When SteamVR is not running, use another VR runtime with a headset ready: Virtual Desktop (VDXR), Meta Quest Link / Air Link, Windows Mixed Reality and others.");
 
             LaserSmoothing = Entry("LaserSmoothing", 14f, "Laser smoothing", "Higher = snappier, lower = smoother. 6-25 is a sensible range.");
             MenuDistance = Entry("MenuDistance", 1.6f, "Pause menu distance (m)");
@@ -139,9 +141,9 @@ namespace BendyVR
             ObjectivesOnHand = Entry("ObjectivesOnHand", true, "Objectives in VR", "Shows the game's objective card floating in front of you.");
             ComfortMode = Entry("ComfortMode", true, "Comfort Mode", "On: hiding spots fade to black instead of playing their animations.");
             MovementVignette = Entry("MovementVignette", false, "Movement Vignette", "On: a slight vignette while walking.");
-            VRPerformance = Entry("VRPerformance", true, "VR Optimizations", "On: ambient occlusion and volumetric light are off, the ink figures standing about (chapters 4 and 5) are drawn in a fixed pose, and in chapter 4's carousel room (Bertrum) only the few lights nearest you cast shadows and the smoke is thinner.");
-            VRExtraOptimized = Entry("VRExtraOptimized", false, "VR Optimizations: Extra Optimized", "With VR Optimizations on: the fewer shadows and thinner smoke apply in every level, not only the carousel room.");
-            AutoUpdate = Entry("AutoUpdate", true, "Auto-Update", "Checks the mod's GitHub releases at start and installs a newer version for the next launch.");
+            VRPerformance = Entry("VRPerformance", true, "VR Optimizations", "On: ambient occlusion and volumetric light are off, the ink figures standing about (chapters 4 and 5) are drawn in a fixed pose, and in chapter 4's carousel room (Bertrum) only the few lights nearest you cast shadows, the smoke is thinner and bloom is done once instead of twice.");
+            VRExtraOptimized = Entry("VRExtraOptimized", false, "VR Optimizations: Extra Optimized", "With VR Optimizations on: the fewer shadows, thinner smoke and single bloom apply in every level, not only the carousel room.");
+            AutoUpdate = Entry("AutoUpdate", true, "Mod Auto-Updater", "Checks the mod's GitHub releases at start and installs a newer version for the next launch.");
             ShowConsole = Entry("ShowConsole", false, "Show BepInEx console", "Shows BepInEx's console window from the next launch.");
         }
     }

@@ -42,6 +42,12 @@ namespace BendyVR.Patches
     [HarmonyPatch(typeof(PlayerInput), nameof(PlayerInput.LookY))]
     internal static class LookYPatch { private static void Postfix(ref float __result) => __result = 0; }
 
+    internal static class VRInputPatchesState
+    {
+        /// <summary>The trigger asked the game to interact this time round (before any hold-back).</summary>
+        public static bool PressedThisFrame;
+    }
+
     [HarmonyPatch(typeof(PlayerInput), nameof(PlayerInput.InteractOnPressed))]
     internal static class InteractPressedPatch
     {
@@ -50,6 +56,7 @@ namespace BendyVR.Patches
             // The hand holding the gun fires with its trigger, and only fires.
             __result = VRGameInput.Gameplay && ((VRGameInput.Dom.TriggerDown && !VRWeapon.IsGunHand(VRRig.Dominant))
                                                 || (VRGameInput.Off.TriggerDown && !VRWeapon.IsGunHand(VRRig.Off)));
+            VRInputPatchesState.PressedThisFrame = __result; // before the hold-back: for the fault check after the ray
             if (InteractionSource.TargetIsPhysical) __result = false; // the game runs the interaction straight from this press
             if (VRCarnival.Active) __result = false; // the game's trigger to quit: letting go of its item quits instead
         }
@@ -166,7 +173,13 @@ namespace BendyVR.Patches
     [HarmonyPatch(typeof(InteractableInputController), nameof(InteractableInputController.UpdateInteraction), typeof(Vector3), typeof(Vector3))]
     internal static class InteractionRayPatch
     {
-        private static void Prefix(ref Vector3 origin, ref Vector3 direction) => HandRay(ref origin, ref direction);
+        private static void Prefix(InteractableInputController __instance, ref Vector3 origin, ref Vector3 direction)
+        {
+            HandRay(ref origin, ref direction);
+            InteractionSource.Decide(__instance, origin, direction, __instance.m_LookDistance);
+        }
+
+        private static void Postfix(InteractableInputController __instance) => InteractionSource.Check(__instance);
 
         internal static void HandRay(ref Vector3 origin, ref Vector3 direction)
         {
@@ -180,7 +193,15 @@ namespace BendyVR.Patches
     [HarmonyPatch(typeof(InteractableInputController), nameof(InteractableInputController.UpdateInteraction), typeof(Vector3), typeof(Vector3), typeof(float))]
     internal static class InteractionRayDistPatch
     {
-        private static void Prefix(ref Vector3 origin, ref Vector3 direction) => InteractionRayPatch.HandRay(ref origin, ref direction);
+        // The game's own reach is passed in here (it can be longer than the controller's look distance): the trigger is
+        // kept off hand-worked things by the very same cast the game is about to make, so nothing it can reach slips by.
+        private static void Prefix(InteractableInputController __instance, ref Vector3 origin, ref Vector3 direction, float distance)
+        {
+            InteractionRayPatch.HandRay(ref origin, ref direction);
+            InteractionSource.Decide(__instance, origin, direction, distance);
+        }
+
+        private static void Postfix(InteractableInputController __instance) => InteractionSource.Check(__instance);
     }
 
     // ---------------------------------------------------------------- valves & wheels

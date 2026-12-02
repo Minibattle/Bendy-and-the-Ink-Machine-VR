@@ -13,7 +13,7 @@ namespace BendyVR
     /// Updates the mod from its GitHub releases. At start (off the main thread) it reads the newest release's tag; if
     /// that version is higher than this one, it downloads the release's "Update-Files" zip and puts its files in the
     /// game folder, ready for the next launch. The files in use (the mod's own DLLs) are moved aside rather than
-    /// overwritten, and removed on the next start. Turned off in the VR settings ("Auto-Update").
+    /// overwritten, and removed on the next start. Turned off in the VR settings ("Mod Auto-Updater").
     /// </summary>
     internal static class VRUpdater
     {

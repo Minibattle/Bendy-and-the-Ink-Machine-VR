@@ -173,7 +173,7 @@ namespace BendyVR.VR
             }
             var mat = new Material(shader) { name = "BendyVR_HandSkin", mainTexture = tex, color = new Color(SkinTint.r, SkinTint.g, SkinTint.b, HandOpacity) };
             SetDepthTest(mat); // still hidden behind walls
-            mat.renderQueue = 3000;
+            mat.renderQueue = HandQueue;
             UnityEngine.Object.DontDestroyOnLoad(mat);
             _skin = mat;
             return mat;
@@ -220,6 +220,13 @@ namespace BendyVR.VR
         private static Material _skin;
 
         public enum Look { Cartoon, White, Real }
+
+        /// <summary>
+        /// After the tape's card (3990, drawn over the level whatever is nearer) and before the HUD and the fade veil: a
+        /// hand in front of the card is seen over it, while the hand itself still hides behind walls (it keeps its depth
+        /// test), so it never shows through the level.
+        /// </summary>
+        private const int HandQueue = 3000;
 
         // Real skin for the real world at the very end: the hand texture under the game's own lit surface shader, so
         // the room's lights fall on it, in a natural skin tone and solid.
@@ -269,7 +276,7 @@ namespace BendyVR.VR
                 {
                     _skin.shader = _flatShader;
                     SetDepthTest(_skin);
-                    _skin.renderQueue = 3000;
+                    _skin.renderQueue = HandQueue;
                     _skin.mainTexture = want == Look.White ? Texture2D.whiteTexture : _skinTexture;
                     _skin.color = want == Look.White ? new Color(1f, 1f, 1f, HandOpacity) : new Color(SkinTint.r, SkinTint.g, SkinTint.b, HandOpacity);
                 }
@@ -281,7 +288,7 @@ namespace BendyVR.VR
         /// <summary>While a menu is up the hands draw after it, so they are seen in front of it rather than behind.</summary>
         public static void SetAboveMenus(bool above)
         {
-            if (_skin != null) _skin.renderQueue = above ? 4002 : _shown == Look.Real ? 2000 : 3000;
+            if (_skin != null) _skin.renderQueue = above ? 4002 : _shown == Look.Real ? 2000 : HandQueue;
         }
 
         // ------------------------------------------------------------------ building

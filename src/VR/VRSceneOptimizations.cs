@@ -12,7 +12,10 @@ namespace BendyVR.VR
     /// <list type="bullet">
     /// <item>only the few shadow-casting lights nearest your head keep their shadows (looked at again twice a second as
     /// you move, so those around you stay right);</item>
-    /// <item>the levels' ambient smoke makes half as many puffs.</item>
+    /// <item>the levels' ambient smoke makes half as many puffs;</item>
+    /// <item>bloom is done once, not twice: the game blooms the picture on its main camera and then again on its second
+    /// (colour) camera, which takes in everything the first drew. The main camera's bloom is left out (measured in the
+    /// Bertrum fight: about 0.8 ms of GPU time for both eyes).</item>
     /// </list>
     /// Turning it off puts every light and smoke cloud back as the game had it.
     /// </summary>
@@ -79,6 +82,7 @@ namespace BendyVR.VR
                 _on = true;
                 if (Time.unscaledTime >= _nextScan) { _nextScan = Time.unscaledTime + 3f; Scan(); }
                 LimitShadows();
+                SingleBloom();
             }
             catch (Exception e) { ModLog.Warning($"[VR] Scene optimizations: {e.Message}"); }
         }
@@ -129,9 +133,28 @@ namespace BendyVR.VR
             }
         }
 
+        private static readonly Dictionary<IntPtr, UnityEngine.PostProcessing.PostProcessingProfile> BloomOff = new Dictionary<IntPtr, UnityEngine.PostProcessing.PostProcessingProfile>();
+
+        /// <summary>The main camera's profile (the game swaps it at times) without its bloom; the colour camera keeps its own.</summary>
+        private static void SingleBloom()
+        {
+            var gc = GameManager.Instance?.GameCamera;
+            if (gc == null || gc.Camera == null || gc.WeaponCamera == null) return;
+            var colour = gc.WeaponCamera.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>();
+            var colourProfile = colour != null ? colour.profile : null;
+            if (colourProfile == null || !colourProfile.bloom.enabled) return; // no second bloom: the main one stays
+            var main = gc.Camera.GetComponent<UnityEngine.PostProcessing.PostProcessingBehaviour>();
+            var profile = main != null ? main.profile : null;
+            if (profile == null || profile.Pointer == colourProfile.Pointer || !profile.bloom.enabled) return;
+            profile.bloom.enabled = false;
+            BloomOff[profile.Pointer] = profile;
+        }
+
         private static void Restore()
         {
             _on = false;
+            foreach (var kv in BloomOff) { try { if (kv.Value != null) kv.Value.bloom.enabled = true; } catch { } }
+            BloomOff.Clear();
             foreach (var kv in Shadowed) { try { if (kv.Value.light != null) kv.Value.light.shadows = kv.Value.shadows; } catch { } }
             foreach (var kv in Smoke)
             {
@@ -150,7 +173,7 @@ namespace BendyVR.VR
         internal static string DebugState()
         {
             int casting = 0; foreach (var kv in Shadowed) if (kv.Value.light != null && kv.Value.light.shadows != LightShadows.None) casting++;
-            return $"level={VRConfig.OptimizationLevel} in room={InCarouselRoom()} room={_room?.center}/{_room?.size} on={_on} shadow lights known {Shadowed.Count}, casting {casting}; smoke clouds lighter {Smoke.Count}";
+            return $"bloom left out on {BloomOff.Count} profile(s); level={VRConfig.OptimizationLevel} in room={InCarouselRoom()} room={_room?.center}/{_room?.size} on={_on} shadow lights known {Shadowed.Count}, casting {casting}; smoke clouds lighter {Smoke.Count}";
         }
     }
 }

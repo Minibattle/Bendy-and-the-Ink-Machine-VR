@@ -116,8 +116,10 @@ namespace BendyVR.VR
             var player = GameManager.Instance?.Player;
             var body = player != null ? ((Component)player).transform.position : hide + Vector3.up * 1000f;
             var head = VRRig.Head != null ? VRRig.Head.position : body;
+            if (player == null) return false;
             foreach (var p in new[] { body, head })
             {
+                if (!SameFloor(s, p, ws)) continue;
                 var d = p - hide; d.y = 0f;
                 // Past the halfway point to the hiding spot, and not off to one side.
                 float along = Vector3.Dot(p - exit, axis);
@@ -142,10 +144,22 @@ namespace BendyVR.VR
 
             var player = GameManager.Instance?.Player;
             if (player == null) return false;
+            if (!SameFloor(s, ((Component)player).transform.position, ws)) return false;
             var p = ((Component)player).transform.position - exit; p.y = 0f;
             float along = Vector3.Dot(p, axis);
             float side = (p - axis * along).magnitude;
             return along > -WalkInMetres * ws && along < length && side < WalkInMetres * ws;
+        }
+
+        /// <summary>
+        /// At the closet's own height. The checks above are flat, and chapter 3 stacks its floors: walking about on
+        /// the floor above or below an open closet, right over or under it, counted as stepping in and hid you there.
+        /// </summary>
+        private static bool SameFloor(LittleMiracleStationController s, Vector3 p, float ws)
+        {
+            float floor = Mathf.Min(s.m_HidePosition.position.y, s.m_ExitPosition.position.y);
+            float up = p.y - floor;
+            return up > -1f * ws && up < 3f * ws; // feet or head, from a step below to a tall head above
         }
 
         private const float WalkInMetres = 0.6f; // how far in front of the closet, or to the side of its middle, still counts

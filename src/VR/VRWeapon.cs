@@ -288,10 +288,22 @@ namespace BendyVR.VR
             return d.open ? t >= AfterOpenSeconds : t >= OpenGiveUpSeconds;
         }
 
+        /// <summary>
+        /// Whether the game is waiting for the melting tommy gun: its task starts listening for it only once Alice's
+        /// mission-start dialogue is over, but the gun stands in the station from the start. Melted before then, nothing
+        /// heard it and the chapter waited for it for ever (a softlock). The Interactable's OnInteracted event (its
+        /// first field, at 0x38) holds the task's listener once it is there.
+        /// </summary>
+        private static bool Listened(CH3MeltingTommyGun fake)
+        {
+            try { return System.Runtime.InteropServices.Marshal.ReadIntPtr(fake.Pointer, 0x38) != IntPtr.Zero; }
+            catch { return true; }
+        }
+
         /// <summary>The melting tommy gun is out where it can be seen: active, its door open and it drawn.</summary>
         private static bool FakeShown(CH3WeaponStation s, CH3MeltingTommyGun fake)
         {
-            if (fake == null || !fake.Active || !((Component)fake).gameObject.activeInHierarchy || !DoorOpen(s)) return false;
+            if (fake == null || !fake.Active || !((Component)fake).gameObject.activeInHierarchy || !DoorOpen(s) || !Listened(fake)) return false;
             bool drawn = false;
             var parts = fake.m_RenderObjects;
             if (parts != null && parts.Length > 0) { foreach (var r in parts) if (r != null && r.enabled && r.gameObject.activeInHierarchy) { drawn = true; break; } }
@@ -309,7 +321,7 @@ namespace BendyVR.VR
                 {
                     var f = s.m_TommyGunFake;
                     bool known = Doors.TryGetValue(s.Pointer, out var d);
-                    return $"door {(known ? (d.since == float.MaxValue ? "closing/closed" : $"{(d.open ? "opened" : "opening")} {Time.unscaledTime - d.since:F2}s ago") : "untouched")} doorOpen={DoorOpen(s)} fake active={f?.Active} shown={(f != null && ((Component)f).gameObject.activeInHierarchy)} reachable={FakeShown(s, f)}";
+                    return $"listened={(f != null && Listened(f))} door {(known ? (d.since == float.MaxValue ? "closing/closed" : $"{(d.open ? "opened" : "opening")} {Time.unscaledTime - d.since:F2}s ago") : "untouched")} doorOpen={DoorOpen(s)} fake active={f?.Active} shown={(f != null && ((Component)f).gameObject.activeInHierarchy)} reachable={FakeShown(s, f)}";
                 }
                 catch (Exception e) { return e.Message; }
             return "no station";
@@ -1074,6 +1086,10 @@ namespace BendyVR.VR
                 nextGrip = _gripPos + _flyVelocity * dt;
                 nextRot = Quaternion.AngleAxis(SpinDegrees * dt, _spinAxis) * _flyRot;
             }
+            // Thrown into a dropbox waiting for a weapon: it goes in (before the box's own shape stops it).
+            if (_gun == null && _profile != null
+                && VRChapter3Tasks.ThrownInto(HeldPoint(_gripPos, _flyRot, _profile.Points[0]), HeldPoint(nextGrip, nextRot, _profile.Points[0])))
+                return;
             RevealRising(nextGrip, ws);
             bool thrownHit = FindThrownHit(nextGrip, nextRot, ws, out var hit, out float along);
             // An ink enemy rising out of the floor: its body is what takes the blow, not the zone in front of it
@@ -1348,6 +1364,7 @@ namespace BendyVR.VR
         /// </summary>
         private static Profile GunProfile(GunWeapon gun)
         {
+            VRGuns.PassStandIns(gun);
             var gt = ((Component)gun).transform;
             var forward = Vector3.forward;
             var muzzle = Vector3.zero;

@@ -55,6 +55,54 @@ namespace BendyVR.Patches
             catch { return false; }
         }
 
+        /// <summary>
+        /// Just before the game casts its interaction ray and, on a trigger press, works whatever it hits (it calls the
+        /// target's OnInteract itself, never Interact): the same cast as the game's, with its own distance. A hand-worked
+        /// target (a lever, a wheel) holds the press back.
+        /// </summary>
+        public static void Decide(InteractableInputController c, Vector3 origin, Vector3 direction, float distance)
+        {
+            try
+            {
+                if (c == null) return;
+                LastDistance = distance;
+                if (!VRGameInput.Gameplay) return;
+                // Exactly what the game is about to hit decides it (the guess made at the start of the frame is replaced).
+                Interactable target = null;
+                if (Physics.SphereCast(origin, c.m_SphereCastThickness, direction, out var hit, distance, ~c.m_IgnoreLayers.value))
+                    target = hit.transform.GetComponent<Interactable>();
+                TargetIsPhysical = IsPhysical(target);
+            }
+            catch { }
+        }
+
+        internal static float LastDistance;
+        private static float _nextReport;
+
+        /// <summary>
+        /// After the game's ray: a trigger press that reached something worked by hand is a fault (it should have been
+        /// held back). Logged, with what it hit and why, so it can be traced.
+        /// </summary>
+        public static void Check(InteractableInputController c)
+        {
+            try
+            {
+                if (c == null || !VRInputPatchesState.PressedThisFrame || Time.unscaledTime < _nextReport) return;
+                var i = c.Interactable;
+                if (i == null || TargetIsPhysical || !IsPhysical(i)) return; // held back as it should be: nothing to report
+                _nextReport = Time.unscaledTime + 2f;
+                ModLog.Warning($"[VR] Trigger reached '{((Component)i).name}' ({i.GetIl2CppType().Name}), which is worked by hand: held back={TargetIsPhysical}, hand {ActiveHand}, lever={BendyVR.VR.VRLevers.IsLever(i)} wheel={BendyVR.VR.VRValves.IsValve(i)}, gameplay={VRGameInput.Gameplay}.");
+            }
+            catch { }
+        }
+
+        internal static bool DebugDecide(InteractableInputController c, Vector3 origin, Vector3 direction, float distance)
+        {
+            TargetIsPhysical = false;
+            try { Decide(c, origin, direction, distance); return TargetIsPhysical; }
+            finally { TargetIsPhysical = false; }
+        }
+
         /// <summary>The hand whose ray the game is using right now.</summary>
         public static Hand ActiveHand { get; private set; } = Hand.Right;
 
@@ -681,13 +729,12 @@ namespace BendyVR.Patches
     [HarmonyPatch(typeof(InkMakerController), nameof(InkMakerController.MakerOnComplete))]
     internal static class InkMakerMadePatch { private static void Postfix() => VRInkMaker.Made(); }
 
-    /// <summary>Chapter 5's pipe machine: its dial on the side is moved on by touching it; the pipes it makes are carried.</summary>
+    /// <summary>Chapter 5's pipe machine: its dial is turned by hand as chapter 4's is; the pipes it makes are carried.</summary>
     [HarmonyPatch(typeof(CH5InkMakerController), nameof(CH5InkMakerController.InitOnComplete))]
     internal static class PipeMakerPatch
     {
         private static void Postfix(CH5InkMakerController __instance)
         {
-            VRTouchables.Add(__instance.m_DialFrame, byShape: true);
             VRInkMaker.Add(__instance);
         }
     }

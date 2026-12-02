@@ -60,7 +60,7 @@ namespace BendyVR.VR
         /// </summary>
         public static bool GripBlocked;
 
-        private static bool _ok;
+        private static bool _ok, _xr;
         private static ulong _crouch;
         private static ulong _triggerPull, _gripPull;
         private const float GripPress = 0.25f, GripRelease = 0.15f; // squeeze, for controllers bound by how far
@@ -84,6 +84,14 @@ namespace BendyVR.VR
 
         public static bool Init()
         {
+            if (VRSystem.OpenXR)
+            {
+                // Through OpenXR: the controllers are read by the plugin (VRXr), and the hands are placed by the fit
+                // recorded the last time SteamVR was used (HandFit), as OpenXR gives no hand skeleton.
+                _xr = _ok = true;
+                HandFit.Load();
+                return true;
+            }
             try
             {
                 string dir = Path.Combine(ModPaths.Data, "BendyVR", "Input");
@@ -214,6 +222,7 @@ namespace BendyVR.VR
         public static void Update()
         {
             if (!_ok) return;
+            if (_xr) { UpdateOpenXR(); return; }
             var input = OpenVR.Input;
             input.UpdateActionState(_activeSets, _activeSetSize);
 
@@ -358,9 +367,89 @@ namespace BendyVR.VR
             return new Vector2(a.x, a.y);
         }
 
+        // ------------------------------------------------------------------ OpenXR (no SteamVR)
+
+        /// <summary>
+        /// Where OpenXR's grip pose sits on the controller, from SteamVR's own models of them (their "openxr_grip"
+        /// part), in Unity's axes: OpenXR gives the grip, the mod's hands were fitted to SteamVR's raw controller pose.
+        /// </summary>
+        internal static void GripInRaw(Hand hand, string type, out Vector3 pos, out Quaternion rot)
+        {
+            float side = hand == Hand.Left ? 1f : -1f;
+            if (type != null && type.IndexOf("frame", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                pos = new Vector3(-0.003117f * side, -0.004277f, -0.099501f);
+                rot = Quaternion.AngleAxis(-2.8091f, Vector3.right);
+            }
+            else // Touch, and what copies it (Quest, Pico, ...)
+            {
+                pos = new Vector3(0.007f * side, -0.00182941f, -0.1019482f);
+                rot = Quaternion.AngleAxis(-20.6f, Vector3.right);
+            }
+        }
+
+        private static void UpdateOpenXR()
+        {
+            VRXr.ReadInput(); // not focused (the headset's own menu up): every button reads as let go
+            var l = VRXr.Hands[0];
+            var r = VRXr.Hands[1];
+            Move = new Vector2(l.StickX, l.StickY);
+            if (DebugMove.HasValue) Move = DebugMove.Value;
+            Turn = new Vector2(r.StickX, r.StickY);
+            bool prevRun = Run;
+            Run = l.StickClick != 0;
+            RunDown = Run && !prevRun;
+            bool prevCrouch = Crouch;
+            Crouch = r.StickClick != 0;
+            CrouchDown = Crouch && !prevCrouch;
+
+            UpdateHandXr(Left, l, Hand.Left);
+            UpdateHandXr(Right, r, Hand.Right);
+
+            AnyDown = Left.TriggerDown || Right.TriggerDown || Left.PrimaryDown || Right.PrimaryDown ||
+                      Left.SecondaryDown || Right.SecondaryDown || Left.GripDown || Right.GripDown || Left.PauseDown || Right.PauseDown;
+        }
+
+        private static void UpdateHandXr(HandState s, in VRXr.XrHand h, Hand hand)
+        {
+            ApplyTrigger(s, h.Trigger, false);
+            bool g = h.Grip >= (s.Grip ? GripRelease : GripPress) && !GripBlocked;
+            s.GripDown = g && !s.Grip; s.GripUp = !g && s.Grip; s.Grip = g;
+            if (s.GripDown) s.GripDownAt = Time.unscaledTime;
+            bool p = h.Primary != 0;
+            s.PrimaryDown = p && !s.Primary; s.Primary = p;
+            bool sc = h.Secondary != 0;
+            s.SecondaryDown = sc && !s.Secondary; s.Secondary = sc;
+            bool pa = h.Menu != 0;
+            s.PauseDown = pa && !s.Pause; s.Pause = pa;
+            s.MagazineDown = false; s.Magazine = false;
+
+            s.PoseValid = h.PoseValid != 0;
+            if (s.PoseValid)
+            {
+                VRXr.HandToUnity(h, out var gripPos, out var gripRot);
+                // SteamVR's raw controller pose, which everything held is fitted to, from the grip.
+                GripInRaw(hand, "touch", out var gp, out var gr);
+                s.Rotation = gripRot * Quaternion.Inverse(gr);
+                s.Position = gripPos - s.Rotation * gp;
+                s.Velocity = h.VelocityValid != 0 ? new Vector3(h.Vx, h.Vy, -h.Vz) : Vector3.zero;
+                // The hand itself: where SteamVR's hand skeleton put the wrist round this grip, as recorded.
+                s.SkeletonValid = HandFit.Place(hand, gripPos, gripRot, out s.WristPosition, out s.WristRotation);
+                if (!s.SkeletonValid) { s.WristPosition = s.Position; s.WristRotation = s.Rotation; }
+            }
+            else s.SkeletonValid = false;
+
+            // No finger tracking through OpenXR: the fingers follow the trigger, the grip and where the thumb rests.
+            float grab = Mathf.Clamp01(h.Grip);
+            s.Curl[0] = Mathf.Max(h.ThumbTouch != 0 ? 0.55f : 0f, grab * 0.6f);
+            s.Curl[1] = Mathf.Max(Mathf.Clamp01(h.Trigger), h.TriggerTouch != 0 ? 0.2f : 0f);
+            s.Curl[2] = s.Curl[3] = s.Curl[4] = grab;
+        }
+
         public static void Haptic(Hand hand, float duration = 0.02f, float amplitude = 0.4f, float frequency = 160f)
         {
             if (!_ok) return;
+            if (_xr) { VRXr.Haptic(hand, duration, frequency, amplitude); return; }
             OpenVR.Input.TriggerHapticVibrationAction(_haptic, 0, duration, frequency, amplitude, hand == Hand.Left ? _srcL : _srcR);
         }
     }

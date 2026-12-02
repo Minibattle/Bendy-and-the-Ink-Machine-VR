@@ -136,6 +136,29 @@ namespace BendyVR.VR
             public Item Item;
             public Vector3 Scale;
             public float Elapsed;
+            public Transform Player;     // it goes with you (the play space) while it shrinks: walking on does not leave it behind
+            public Vector3 LocalPos;
+            public Quaternion LocalRot;
+        }
+
+        private static Shrink StartShrink(Item it)
+        {
+            var s = new Shrink { Item = it, Scale = it.T.localScale };
+            try
+            {
+                // The play space your head and hands are in, not the body: standing still, the body stays behind while you
+                // move about, and catches up when you walk (which made the item jump). The play space never jumps.
+                var player = GameManager.Instance?.Player;
+                var follow = VRRig.Origin != null ? VRRig.Origin : player != null ? ((Component)player).transform : null;
+                if (follow != null)
+                {
+                    s.Player = follow;
+                    s.LocalPos = s.Player.InverseTransformPoint(it.T.position);
+                    s.LocalRot = Quaternion.Inverse(s.Player.rotation) * it.T.rotation;
+                }
+            }
+            catch { s.Player = null; }
+            return s;
         }
 
         private static readonly Dictionary<IntPtr, Item> Items = new Dictionary<IntPtr, Item>();
@@ -1915,7 +1938,7 @@ namespace BendyVR.VR
             {
                 it.Collecting = true;
                 it.Body.isKinematic = true; // stays where it was let go while it shrinks
-                Shrinking.Add(new Shrink { Item = it, Scale = it.T.localScale });
+                Shrinking.Add(StartShrink(it));
                 return;
             }
 
@@ -2000,6 +2023,11 @@ namespace BendyVR.VR
                 s.Elapsed += Time.unscaledDeltaTime;
                 float k = Mathf.Clamp01(s.Elapsed / ShrinkSeconds);
                 s.Item.T.localScale = s.Scale * Mathf.Lerp(1f, 0.02f, k * k);
+                if (s.Player != null)
+                {
+                    try { s.Item.T.SetPositionAndRotation(s.Player.TransformPoint(s.LocalPos), s.Player.rotation * s.LocalRot); }
+                    catch { s.Player = null; }
+                }
                 if (k < 1f) continue;
 
                 Shrinking.RemoveAt(i);

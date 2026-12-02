@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BendyVR.VR
@@ -356,15 +357,31 @@ namespace BendyVR.VR
 
         // ------------------------------------------------------------------ per frame
 
+        private static readonly HashSet<string> FailedOnce = new HashSet<string>();
+
+        /// <summary>
+        /// One part of the frame's work: if it throws, the rest still runs, and the eyes are still drawn and sent to the
+        /// headset. (One part failing every frame used to skip both, which froze the picture in the headset while the
+        /// game played on.) Each part's first failure is logged.
+        /// </summary>
+        private static void Safe(string what, Action work)
+        {
+            try { work(); }
+            catch (Exception e)
+            {
+                if (FailedOnce.Add(what)) ModLog.Error($"[VR] {what} failed (the frame carries on without it): {e}");
+            }
+        }
+
         public static void LateUpdate()
         {
             Trace.Step("rig: WaitGetPoses");
             VRSystem.WaitGetPoses();
             Trace.Step("rig: input");
-            VRInput.Update();
+            Safe("VRInput.Update", () => VRInput.Update());
 
             // SteamVR's recenter moves the play space; give the new pose a moment to arrive, then put the player back.
-            if (VRSystem.PollRecenter()) _recenterAt = Time.unscaledTime + 0.2f;
+            Safe("recenter", () => { if (VRSystem.PollRecenter()) _recenterAt = Time.unscaledTime + 0.2f; });
             if (_recenterAt > 0f && Time.unscaledTime >= _recenterAt)
             {
                 _recenterAt = -1f;
@@ -372,61 +389,61 @@ namespace BendyVR.VR
                 else Recenter();
             }
 
-            CheckPauseButton();
+            Safe("pause button", () => CheckPauseButton());
 
             Trace.Step("rig: origin");
-            VRCrouch.Update();
-            VREnding.UnmapRig(Origin); // the rig works out where it is in the game's own space
-            UpdateOrigin();
-            VREnding.MapRig(Origin);   // through the ending's front door: the play space stands in chapter 1
+            Safe("VRCrouch.Update", () => VRCrouch.Update());
+            Safe("unmap rig", () => VREnding.UnmapRig(Origin)); // the rig works out where it is in the game's own space
+            Safe("origin", () => UpdateOrigin());
+            Safe("map rig", () => VREnding.MapRig(Origin));   // through the ending's front door: the play space stands in chapter 1
             Trace.Step("rig: tracked");
-            ApplyTrackedTransforms();
+            Safe("tracked transforms", () => ApplyTrackedTransforms());
             Trace.Step("rig: hands");
-            VRHands.UpdateHands();
-            VRObjectives.Update();
+            Safe("VRHands.UpdateHands", () => VRHands.UpdateHands());
+            Safe("VRObjectives.Update", () => VRObjectives.Update());
             Trace.Step("rig: ui");
-            VRUI.UpdatePanelAndLaser();
-            VRDamageVignette.Update();
-            VRComfortVignette.Update(GameMovedYou() || _cutsceneMoving, VRConfig.MovementVignette.Value && StickMoving);
-            VRDeathTunnel.Update();
-            VRCredits.Update();
-            VRSkipHold.Update();
+            Safe("VRUI.UpdatePanelAndLaser", () => VRUI.UpdatePanelAndLaser());
+            Safe("VRDamageVignette.Update", () => VRDamageVignette.Update());
+            Safe("comfort vignette", () => VRComfortVignette.Update(GameMovedYou() || _cutsceneMoving, VRConfig.MovementVignette.Value && StickMoving));
+            Safe("VRDeathTunnel.Update", () => VRDeathTunnel.Update());
+            Safe("VRCredits.Update", () => VRCredits.Update());
+            Safe("VRSkipHold.Update", () => VRSkipHold.Update());
             Trace.Step("rig: valves");
-            VRWeapon.Update();
-            VRSeeingTool.Update(); // after the weapon: it hangs from the holder the weapon moves
-            VRFlashlight.Update();
-            VRValves.UpdateGrab();
-            VRItemDock.Update();
-            VRLevers.Update();
-            GlowMirror.Update();
-            VRPostEffects.Update();
-            VRPerformance.Update();
-            VRSceneOptimizations.Update();
-            VRBoat.Update();
-            VREnding.Update();
-            VRSlides.Update();
-            VRLaterChapters.Update();
-            VRCarnival.Update();
-            VRInkMaker.Update();
+            Safe("VRWeapon.Update", () => VRWeapon.Update());
+            Safe("VRSeeingTool.Update", () => VRSeeingTool.Update()); // after the weapon: it hangs from the holder the weapon moves
+            Safe("VRFlashlight.Update", () => VRFlashlight.Update());
+            Safe("VRValves.UpdateGrab", () => VRValves.UpdateGrab());
+            Safe("VRItemDock.Update", () => VRItemDock.Update());
+            Safe("VRLevers.Update", () => VRLevers.Update());
+            Safe("GlowMirror.Update", () => GlowMirror.Update());
+            Safe("VRPostEffects.Update", () => VRPostEffects.Update());
+            Safe("VRPerformance.Update", () => VRPerformance.Update());
+            Safe("VRSceneOptimizations.Update", () => VRSceneOptimizations.Update());
+            Safe("VRBoat.Update", () => VRBoat.Update());
+            Safe("VREnding.Update", () => VREnding.Update());
+            Safe("VRSlides.Update", () => VRSlides.Update());
+            Safe("VRLaterChapters.Update", () => VRLaterChapters.Update());
+            Safe("VRCarnival.Update", () => VRCarnival.Update());
+            Safe("VRInkMaker.Update", () => VRInkMaker.Update());
             Trace.Step("rig: doors");
-            VRDoors.Update();
-            VRDarts.Update();
-            VRSystem.UpdatePendingFade();
-            VRTouchables.Update();
-            VRChapter3Tasks.Update();
-            VRGuns.Update();
-            VRGunMag.Update();
-            VRTriggers.Update();
-            VRHingedLids.Update();
-            VRClosets.Update();
-            VRChapter3.Update();
+            Safe("VRDoors.Update", () => VRDoors.Update());
+            Safe("VRDarts.Update", () => VRDarts.Update());
+            Safe("VRSystem.UpdatePendingFade", () => VRSystem.UpdatePendingFade());
+            Safe("VRTouchables.Update", () => VRTouchables.Update());
+            Safe("VRChapter3Tasks.Update", () => VRChapter3Tasks.Update());
+            Safe("VRGuns.Update", () => VRGuns.Update());
+            Safe("VRGunMag.Update", () => VRGunMag.Update());
+            Safe("VRTriggers.Update", () => VRTriggers.Update());
+            Safe("VRHingedLids.Update", () => VRHingedLids.Update());
+            Safe("VRClosets.Update", () => VRClosets.Update());
+            Safe("VRChapter3.Update", () => VRChapter3.Update());
             Trace.Step("rig: props");
-            VRRegularInteractables.Update();
+            Safe("VRRegularInteractables.Update", () => VRRegularInteractables.Update());
             Trace.Step("rig: buttons");
-            VRPhysicalButtons.Update();
+            Safe("VRPhysicalButtons.Update", () => VRPhysicalButtons.Update());
 
             Trace.Step("rig: ui render");
-            VRUI.RenderPanels();
+            Safe("VRUI.RenderPanels", () => VRUI.RenderPanels());
             Trace.Step("rig: render");
             RenderEyes();
             Trace.Step("rig: submit");

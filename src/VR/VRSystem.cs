@@ -17,6 +17,9 @@ namespace BendyVR.VR
     {
         public static bool Active { get; private set; }
 
+        /// <summary>Running through OpenXR (no SteamVR): VRXr does the work SteamVR's calls do otherwise.</summary>
+        public static bool OpenXR { get; private set; }
+
         public static CVRSystem Hmd;
         public static CVRCompositor Compositor;
 
@@ -61,6 +64,8 @@ namespace BendyVR.VR
             try
             {
                 RegisterNativeResolver();
+                // SteamVR, when it is running, as always. Otherwise any other OpenXR runtime with a headset on.
+                if (!SteamVRRunning()) return StartOpenXR();
                 if (!StartOpenVR()) return false;
                 Compositor.SetTrackingSpace(ETrackingUniverseOrigin.TrackingUniverseStanding);
                 SetUpEyes(out uint w, out uint h);
@@ -83,6 +88,23 @@ namespace BendyVR.VR
                 ModLog.Error($"[VR] Failed to initialise OpenVR: {e}");
                 return false;
             }
+        }
+
+        /// <summary>Without SteamVR: an OpenXR runtime (Virtual Desktop, Meta Quest Link, ...) with a headset ready. False: flat.</summary>
+        private static bool StartOpenXR()
+        {
+            if (!VRConfig.UseOpenXR.Value) { ModLog.Warning("[VR] SteamVR is not running and OpenXR is turned off - starting the game without VR."); return false; }
+            if (!VRXr.TryOpen()) { ModLog.Warning("[VR] SteamVR is not running and no other VR runtime has a headset ready - starting the game without VR."); return false; }
+            OpenXR = true;
+            float scale = Mathf.Clamp(VRConfig.RenderScale.Value, 0.4f, 2.0f);
+            EyeWidth = (uint)Mathf.Max(256, Mathf.RoundToInt(VRXr.RecommendedWidth * scale));
+            EyeHeight = (uint)Mathf.Max(256, Mathf.RoundToInt(VRXr.RecommendedHeight * scale));
+            // Until the headset reports its lenses (its first frame): a typical view, eyes 63 mm apart.
+            _lL = _rL = -1.05f; _lR = _rR = 1.05f; _lT = _rT = -1.05f; _lB = _rB = 1.05f;
+            LeftEyeOffset = new Vector3(-0.0315f, 0f, 0f); RightEyeOffset = new Vector3(0.0315f, 0f, 0f);
+            Active = true;
+            ModLog.Msg($"[VR] OpenXR ready ({VRXr.RuntimeName}). Eye target {EyeWidth}x{EyeHeight}.");
+            return true;
         }
 
         /// <summary>Connects to SteamVR, only when it is already running with a headset on. False: play flat.</summary>
@@ -248,6 +270,7 @@ namespace BendyVR.VR
             if (!Active) return;
             Active = false;
             _submitReady = false;
+            if (OpenXR) { if (!processExit) VRXr.Close(); return; }
             if (processExit) return;
             GL.Flush();
             try { OpenVR.Shutdown(); } catch { /* ignored */ }
@@ -257,8 +280,10 @@ namespace BendyVR.VR
         {
             System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(OpenVR).Assembly, (name, asm, path) =>
             {
-                if (!name.StartsWith("openvr_api", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
-                const string file = "openvr_api.dll";
+                string file;
+                if (name.StartsWith("openvr_api", StringComparison.OrdinalIgnoreCase)) file = "openvr_api.dll";
+                else if (name.StartsWith("bendyvr_xr", StringComparison.OrdinalIgnoreCase)) file = "bendyvr_xr.dll";
+                else return IntPtr.Zero;
                 string[] candidates =
                 {
                     Path.Combine(ModPaths.Plugin, file),
@@ -272,6 +297,7 @@ namespace BendyVR.VR
 
         public static void RefreshEyeTransforms()
         {
+            if (OpenXR) return; // read with every frame's poses
             ToUnity(Hmd.GetEyeToHeadTransform(EVREye.Eye_Left), out LeftEyeOffset, out LeftEyeRotation);
             ToUnity(Hmd.GetEyeToHeadTransform(EVREye.Eye_Right), out RightEyeOffset, out RightEyeRotation);
         }
@@ -300,6 +326,7 @@ namespace BendyVR.VR
         /// <summary>True when SteamVR moved the play space this frame (the user pressed recenter).</summary>
         public static bool PollRecenter()
         {
+            if (OpenXR) return VRXr.Poll();
             var ev = new VREvent_t();
             uint size = (uint)Marshal.SizeOf<VREvent_t>();
             bool recentered = false;
@@ -316,6 +343,7 @@ namespace BendyVR.VR
         /// <summary>Predicts the HMD pose for the frame the main thread is about to build.</summary>
         public static void WaitGetPoses()
         {
+            if (OpenXR) { LocateOpenXR(); return; }
             float since = 0; ulong frame = 0;
             if (!Hmd.GetTimeSinceLastVsync(ref since, ref frame)) since = 0;
             // The main thread runs one frame ahead of the render thread, so this frame is shown two vsyncs out.
@@ -332,6 +360,33 @@ namespace BendyVR.VR
             StoreFramePose(_lastPose);
         }
 
+        private static void LocateOpenXR()
+        {
+            float frames = Mathf.Clamp(VRConfig.PredictionFrames.Value, 0f, 4f);
+            VRXr.WaitFrame(); // the runtime's next frame: everything below is located for its display time
+            if (VRXr.Locate(frames, out var hp, out var hr, out var lp, out var lr, out var rp, out var rr, out var lt, out var rt, out float hz))
+            {
+                HeadValid = true;
+                HeadPosition = hp; HeadRotation = hr;
+                var inv = Quaternion.Inverse(hr);
+                LeftEyeOffset = inv * (lp - hp); LeftEyeRotation = inv * lr;
+                RightEyeOffset = inv * (rp - hp); RightEyeRotation = inv * rr;
+                if (Mathf.Abs(lt.x - _lL) + Mathf.Abs(lt.y - _lR) + Mathf.Abs(lt.z - _lT) + Mathf.Abs(lt.w - _lB)
+                  + Mathf.Abs(rt.x - _rL) + Mathf.Abs(rt.y - _rR) + Mathf.Abs(rt.z - _rT) + Mathf.Abs(rt.w - _rB) > 1e-3f)
+                {
+                    _lL = lt.x; _lR = lt.y; _lT = lt.z; _lB = lt.w;
+                    _rL = rt.x; _rR = rt.y; _rT = rt.z; _rB = rt.w;
+                    _projNear = -1f; // rebuilt for the new lenses
+                    ModLog.Msg($"[VR] OpenXR lenses L({_lL:F3},{_lR:F3},{_lT:F3},{_lB:F3}) R({_rL:F3},{_rR:F3},{_rT:F3},{_rB:F3}) IPD {(RightEyeOffset - LeftEyeOffset).magnitude * 1000f:F1}mm");
+                }
+                if (hz > 20f) _frameDuration = 1f / hz;
+            }
+            else HeadValid = false;
+            PredictedSeconds = _frameDuration * frames;
+            _slot = (_slot + 1) & (SlotCount - 1);
+            VRXr.StoreSlot(_slot);
+        }
+
         public static void EnsureProjection(float near, float far)
         {
             if (Mathf.Approximately(near, _projNear) && Mathf.Approximately(far, _projFar)) return;
@@ -340,7 +395,7 @@ namespace BendyVR.VR
             // and deferred lighting reads that depth back to work out where every lit surface is.
             LeftProjection = BuildProjection(_lL, _lR, _lT, _lB, near, far);
             RightProjection = BuildProjection(_rL, _rR, _rT, _rB, near, far);
-            if (!_projLogged)
+            if (!_projLogged && !OpenXR)
             {
                 _projLogged = true;
                 var runtime = ToUnity(Hmd.GetProjectionMatrix(EVREye.Eye_Left, near, far));
@@ -461,8 +516,25 @@ namespace BendyVR.VR
         }
 
         /// <summary>Called on the main thread once per eye texture (re)creation.</summary>
+        private static RenderTexture _xrLeft, _xrRight, _xrFlipL, _xrFlipR;
+
         public static void SetEyeTextures(RenderTexture left, RenderTexture right)
         {
+            if (OpenXR)
+            {
+                _xrLeft = left; _xrRight = right;
+                if (!VRXr.Start(left, EyeWidth, EyeHeight)) return;
+                // OpenXR takes the picture as it is stored, which is upside down for it (SteamVR is told to flip it).
+                if (VRConfig.FlipSubmitVertical.Value)
+                {
+                    _xrFlipL ??= MakeFlip("BendyVR_LeftEyeOut");
+                    _xrFlipR ??= MakeFlip("BendyVR_RightEyeOut");
+                    VRXr.SetTextures(_xrFlipL, _xrFlipR);
+                }
+                else VRXr.SetTextures(left, right);
+                _submitReady = true;
+                return;
+            }
             if (_nativeData == IntPtr.Zero) return;
             IntPtr l = left.GetNativeTexturePtr(), r = right.GetNativeTexturePtr();
             for (int i = 0; i < SlotCount; i++)
@@ -472,6 +544,17 @@ namespace BendyVR.VR
                 WriteTexture(slot + _texSize, r);
             }
             _submitReady = l != IntPtr.Zero && r != IntPtr.Zero;
+        }
+
+        private static RenderTexture MakeFlip(string name)
+        {
+            var rt = new RenderTexture((int)EyeWidth, (int)EyeHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Default)
+            {
+                name = name, useMipMap = false, hideFlags = HideFlags.DontUnloadUnusedAsset,
+            };
+            rt.Create();
+            UnityEngine.Object.DontDestroyOnLoad(rt);
+            return rt;
         }
 
         private static void WriteTexture(IntPtr at, IntPtr handle)
@@ -485,6 +568,7 @@ namespace BendyVR.VR
         /// <summary>Records the head pose this frame renders with, so the compositor reprojects from the right pose.</summary>
         private static unsafe void StoreFramePose(in HmdMatrix34_t m)
         {
+            if (OpenXR) return;
             if (_nativeData == IntPtr.Zero) return;
             _slot = (_slot + 1) & (SlotCount - 1);
             byte* slot = (byte*)_nativeData + _slot * _texSize * 2;
@@ -501,6 +585,16 @@ namespace BendyVR.VR
         public static void QueueSubmit()
         {
             if (!Active || !_submitReady) return;
+            if (OpenXR)
+            {
+                if (_xrFlipL != null)
+                {
+                    Graphics.Blit(_xrLeft, _xrFlipL, new Vector2(1f, -1f), new Vector2(0f, 1f));
+                    Graphics.Blit(_xrRight, _xrFlipR, new Vector2(1f, -1f), new Vector2(0f, 1f));
+                }
+                GL.IssuePluginEvent(VRXr.RenderEvent, _slot);
+                return;
+            }
             GL.IssuePluginEvent(_submitCallback, _slot);
         }
 
@@ -606,8 +700,8 @@ namespace BendyVR.VR
             bool want = _fadeAlpha > 0.05f && !VRUI.TitleShowing && VRUI.SubtitleShowing;
             if (want == _subsOverFade) return;
             _subsOverFade = want;
-            if (want) Compositor.FadeToColor(0.15f, 0, 0, 0, 0f, false);
-            else if (!VRUI.TitleShowing) Compositor.FadeToColor(0.15f, _fadeR, _fadeG, _fadeB, _fadeAlpha, false);
+            if (want) Compositor?.FadeToColor(0.15f, 0, 0, 0, 0f, false);
+            else if (!VRUI.TitleShowing) Compositor?.FadeToColor(0.15f, _fadeR, _fadeG, _fadeB, _fadeAlpha, false);
         }
 
         /// <summary>Per frame: starts a delayed fade when its moment comes.</summary>
