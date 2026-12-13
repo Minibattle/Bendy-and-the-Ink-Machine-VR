@@ -50,7 +50,8 @@ A VR mod for Bendy and the Ink Machine that's designed to make it feel like an o
 - "DK Black Bamboo Font" (https://www.dafont.com/dk-black-bamboo.font)
 
 # Known Issues
-- Currently none- Please report issues if you find any!
+- Sometimes when loading chapter 5 from completing chapter 4, the game can hang forever. Rebooting does fix and save your progress.
+- Please report issues if you find any!
 
 <br>
 <br>
